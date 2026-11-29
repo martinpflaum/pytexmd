@@ -122,6 +122,7 @@ math_numfig = False
 
 html_theme = 'furo'
 html_static_path = ['_static']
+html_css_files = ['pytexmd.css']
 
 # sphinxcontrib-tikz always emits its closing </div>, even when rendering
 # failed before the matching opening element was written. That malformed HTML

@@ -28,9 +28,10 @@ def raw_remove_comments(input: str) -> str:
     comment = False
     out = ""
     empty = True 
+    backslashes = 0
     for elem in input:
         if comment == False:
-            if elem == "%":
+            if elem == "%" and backslashes % 2 == 0:
                 comment = True
                 empty = False
             else:
@@ -43,6 +44,7 @@ def raw_remove_comments(input: str) -> str:
                 empty = False
         if elem == "\n":
             comment = False
+        backslashes = backslashes + 1 if elem == "\\" else 0
     return out
 
 def no_more_html_bugs(input: str) -> str:

@@ -42,6 +42,8 @@ def process_file(
     file_string = latex_content.content
     create_sphinx_documentation(output_folder,project_name,author,version)
     source_folder = os.path.join(output_folder, "source")
+    from .filter.assets import copy_graphics
+    file_string = copy_graphics(file_string, input_file, source_folder, latex_content.image_files)
 
     # Copy every .bib file found in the project directly to the Sphinx
     # source folder. For .bbl files (compiled bibliography output), convert

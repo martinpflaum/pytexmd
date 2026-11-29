@@ -1,0 +1,141 @@
+"""MyST filters for floats, graphics and simple LaTeX tables.
+
+Captions are literal text: these filters never invent figure or table numbers.
+"""
+
+import re
+import html
+
+from .core import Element, Searcher, LabelType, label_call, Document
+from .splitting import begin_end_split, split_on_first_brace, first_char_brace
+
+
+def optional_argument(content):
+    if first_char_brace(content, "["):
+        return split_on_first_brace(content, "[", "]")
+    return "", content
+
+
+class FloatElement(Element):
+    def __init__(self, content, parent, kind):
+        super().__init__(content, parent)
+        self.kind = kind.rstrip("*")
+
+    def _after_finish_up(self):
+        self.fence = ":" * max(3, self._max_child_colon_count + 1)
+        if self.parent is not None:
+            self.parent._propagate_colon_count(len(self.fence))
+
+    def to_string(self):
+        content = "".join(child.to_string() for child in self.children)
+        return (f"\n\n{self.fence}{{container}} pytexmd-{self.kind}\n\n"
+                f"{content.strip()}\n\n{self.fence}\n\n")
+
+
+class FloatSearcher(Searcher):
+    pattern = re.compile(r"\\begin\{(figure\*?|subfigure|table\*?|subtable)\}")
+
+    def position(self, string):
+        match = self.pattern.search(string)
+        return match.start() if match else -1
+
+    def split_and_create(self, string, parent):
+        match = self.pattern.search(string)
+        kind = match.group(1)
+        pre, content, post = begin_end_split(
+            string, rf"\begin{{{kind}}}", rf"\end{{{kind}}}")
+        _, content = optional_argument(content)
+        if kind in ("subfigure", "subtable"):
+            _, content = split_on_first_brace(content)  # LaTeX layout width
+        return pre, FloatElement(content, parent, kind), post
+
+
+class CaptionSearcher(Searcher):
+    pattern = re.compile(r"\\caption(\*)?(?![a-zA-Z])")
+
+    def position(self, string):
+        match = self.pattern.search(string)
+        return match.start() if match else -1
+
+    def split_and_create(self, string, parent):
+        match = self.pattern.search(string)
+        _, rest = optional_argument(string[match.end():])
+        caption, post = split_on_first_brace(rest)
+        return string[:match.start()], CaptionElement(caption, parent), post
+
+
+class CaptionElement(Element):
+    def to_string(self):
+        return "\n\n" + "".join(c.to_string() for c in self.children).strip() + "\n\n"
+
+
+class FloatLabelSearcher(Searcher):
+    def position(self, string):
+        return string.find(r"\label{")
+
+    def split_and_create(self, string, parent):
+        from .core import RawText
+        pre, rest = string.split(r"\label", 1)
+        label, post = split_on_first_brace(rest)
+        owner = parent.search_class(FloatElement)
+        title = owner.kind if owner is not None else "reference"
+        target = label_call(label, LabelType.FLOAT, title)
+        parent.search_class(Document).label_owners[target] = owner
+        return pre, RawText(f"\n\n({target})=\n", parent), post
+
+
+class GraphicsSearcher(Searcher):
+    pattern = re.compile(r"\\includegraphics\*?(?![a-zA-Z])")
+
+    def position(self, string):
+        match = self.pattern.search(string)
+        return match.start() if match else -1
+
+    def split_and_create(self, string, parent):
+        from .core import RawText
+        from .extended import report
+        match = self.pattern.search(string)
+        options, rest = optional_argument(string[match.end():])
+        path, post = split_on_first_brace(rest)
+        settings = []
+        styles = []
+        from .tables import split_top_level
+        document = parent.search_class(Document)
+        for option in split_top_level(options, ","):
+            key, _, value = option.strip().partition("=")
+            value = value.strip().strip("{}")
+            if key in ("width", "height"):
+                relative = re.fullmatch(r"([\d.]+)\\(?:textwidth|linewidth|columnwidth)", value)
+                if relative and key == "width":
+                    value = f"{float(relative.group(1)) * 100:g}%"
+                if re.fullmatch(r"[\d.]+(?:%|px|pt|cm|mm|in|em|ex)", value):
+                    settings.append(f":{key}: {value}")
+                else:
+                    report(document, "\\includegraphics", f"Unsupported {key}: {value}")
+            elif key == "scale" and re.fullmatch(r"[\d.]+", value):
+                settings.append(f":scale: {float(value) * 100:g}%")
+            elif key == "angle" and re.fullmatch(r"-?[\d.]+", value):
+                styles.append(f"transform: rotate({-float(value):g}deg)")
+            elif key == "trim":
+                dimensions = value.split()
+                if len(dimensions) == 4 and all(re.fullmatch(r"-?[\d.]+(?:pt|cm|mm|in|px)?", d) for d in dimensions):
+                    left, bottom, right, top = [d if re.search(r"[a-z]", d) else d + "pt" for d in dimensions]
+                    styles.append(f"clip-path: inset({top} {right} {bottom} {left})")
+                else:
+                    report(document, "\\includegraphics", "Unsupported trim dimensions")
+            elif key == "alt":
+                settings.append(":alt: " + value.replace("\n", " "))
+            elif key not in ("", "clip", "keepaspectratio"):
+                report(document, "\\includegraphics", f"Unsupported graphics option: {key}")
+        output = f"\n\n```{{image}} {path}\n" + "\n".join(settings) + "\n```\n\n"
+        if styles:
+            output = '<div style="' + html.escape("; ".join(styles), quote=True) + '">\n\n' + output + '\n</div>\n\n'
+        return string[:match.start()], RawText(output, parent), post
+
+
+def get_all_filters():
+    from .text import TikzSearcher, InlineTikz
+    from .tables import TableSearcher
+    from .extended import SubfloatSearcher
+    return [FloatSearcher(), SubfloatSearcher(), TikzSearcher(), InlineTikz, GraphicsSearcher(),
+            TableSearcher(), CaptionSearcher()]

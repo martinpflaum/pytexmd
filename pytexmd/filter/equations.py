@@ -122,10 +122,12 @@ class InlineLatex(Element):
 
         while True:
             pending_pre_end,post = split_on_next(modifiable_content,"$",save_split=False)
-            if not "\\text" in pending_pre_end:
+            text_match = _re.search(r"\\text(?![A-Za-z])", pending_pre_end)
+            if text_match is None:
                 content = in_outer_dollar + pending_pre_end
                 break
-            content_unknown,tmp_post = split_on_next(modifiable_content,"\\text",save_split=False)
+            content_unknown = modifiable_content[:text_match.start()]
+            tmp_post = modifiable_content[text_match.end():]
             brace_content,modifiable_content = split_on_first_brace(tmp_post)
             in_outer_dollar += content_unknown + "\\text{" + brace_content + "}"
             
@@ -465,11 +467,13 @@ class LatexText(Element):
         
     @staticmethod
     def position(string: str) -> int:
-        return position_of(string,"\\text")
+        match = _re.search(r"\\text(?![A-Za-z])", string)
+        return match.start() if match else -1
 
     @staticmethod
     def split_and_create(string: str, parent: Element) -> Tuple[str, 'LatexText', str]:
-        pre,post = split_on_next(string,"\\text")
+        match = _re.search(r"\\text(?![A-Za-z])", string)
+        pre, post = string[:match.start()], string[match.end():]
         content,post = split_on_first_brace(post)
         out = LatexText(content,parent)
         out.expand([GuardianSearcher("$"),GuardianSearcher("\\\\"),GuardianSearcher("\\text")])

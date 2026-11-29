@@ -57,6 +57,30 @@ Text
    :undoc-members:
    :show-inheritance:
 
+Figures and Graphics
+--------------------
+
+.. automodule:: pytexmd.filter.figures
+   :members:
+
+Extended Text and Literal Protection
+------------------------------------
+
+.. automodule:: pytexmd.filter.extended
+   :members:
+
+Tables
+------
+
+.. automodule:: pytexmd.filter.tables
+   :members:
+
+Graphics Resources
+------------------
+
+.. automodule:: pytexmd.filter.assets
+   :members:
+
 Module Contents
 ---------------
 

@@ -213,6 +213,40 @@ The repository keeps the reusable conversion library in `pytexmd/`. The two
 applications are separated into `app/PytexmdConverter/` and
 `app/PytexmdEditor/`.
 
+### LaTeX filter coverage
+
+The conversion pipeline includes the following additional filters:
+
+| Content | Supported constructs |
+| --- | --- |
+| Code | `\verb`, `verbatim`, `verbatim*`, `lstlisting`, `minted`, `\texttt`; listing/minted languages become code-fence languages |
+| Links and references | `\href`, `\url`, `\hyperref`, `\autoref`, `\nameref`, and comma-separated `\cref`/`\Cref` targets |
+| Notes | `\footnote`, `\footnotemark`, `\footnotetext`, including explicit note identifiers and formatted note bodies |
+| Text | `\underline`, `\textsc`, `\textsuperscript`, `\textsubscript`, `\textcolor`, `\colorbox`, and grouped `\color` declarations |
+| Blocks | `description`, `quote`, `quotation`, `center`, `flushleft`, `flushright` |
+| Floats | `figure`, `figure*`, `table`, `table*`, `subfigure`, `subtable`, and legacy `\subfloat`/`\subfigure` commands |
+| Tables | `tabular`, `tabular*`, `tabularx`, `longtable`, column alignment and paragraph widths, `\multicolumn`, positive integer `\multirow`, and common booktabs rules |
+| Graphics | `\includegraphics`, width/height, scale, rotation, trim/clip, alt text, and `\graphicspath` resource discovery during file conversion |
+| Citations | `\cite`, `\citep`, `\citet`, `\parencite`, `\textcite`, multiple keys, and optional pre/post notes |
+| Diagrams | `tikzpicture`, `tikzcd`, inline `\tikz`, document TikZ libraries/styles, and standalone diagrams inside display-math wrappers |
+
+Code and drawing source are protected before comment stripping, macro expansion,
+and text/math conversion. Figure and table captions retain handwritten numbering;
+labels create anchors without requesting automatic numbering. Footnote definitions
+are copied into the generated section files that reference them.
+
+Merged/aligned tables, colors, small capitals, and graphics transforms use HTML/CSS
+in the generated MyST. Longtable page-break controls and repeated headers are
+collapsed for continuous web pages. Graphics trim uses CSS clipping; it does not
+recompute the TeX bounding box. PDF/EPS resources are copied without rasterization.
+Listing presentation options such as line numbers are not reproduced. Arbitrary
+package-defined columns, color models, and TeX page layout are not fully emulated.
+
+Unsupported source commands and graphics options emit `ConversionWarning`.
+Programmatic callers can also inspect `string_to_tree(source).diagnostics` for
+structured `construct` and `message` fields. Commands inside protected code,
+mathematics, and drawings are excluded from unsupported-command diagnostics.
+
 A generated theorem block uses standard MyST syntax:
 
 ```md

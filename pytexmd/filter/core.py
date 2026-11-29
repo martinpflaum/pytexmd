@@ -33,6 +33,7 @@ import os
 
 
 class LabelType(Enum):
+    FLOAT = "float"
     REF = "ref"
     NUMREF = "numref"
     SECTION_LIKE = "section_like"
@@ -41,6 +42,7 @@ class LabelType(Enum):
     ENUMERATION_ITEM = "enumeration_item"
 
 LABEL_TYPE_TO_STR_FUNCS = {
+    LabelType.FLOAT: lambda label_name, rename: f"[{rename}](#{label_name})",
     LabelType.REF: lambda label_name,rename: "{ref}"+f"`{label_name}`",
     LabelType.NUMREF: lambda label_name,rename: "{numref}"+f"`{label_name}`",
     LabelType.SECTION_LIKE: lambda label_name,rename: "{ref}"+f"`{label_name}`",
@@ -823,6 +825,10 @@ class Document(StructureMaker):
     """Element representing a LaTeX document."""
     def __init__(self,modifiable_content: str, parent: Element):
         super().__init__(modifiable_content,parent)
+        self.diagnostics = []
+        self.footnote_counter = 0
+        self.footnotes = []
+        self.label_owners = {}
         
 
     @staticmethod
@@ -837,10 +843,21 @@ class Document(StructureMaker):
         pre,content,post = splitting.begin_end_split(string,"\\begin{document}","\\end{document}")
         return pre,Document(content,parent),post
 
-    def to_string(self) -> str:
+    def footnote_definitions(self):
+        definitions = {}
+        for name, definition in self.footnotes:
+            lines = definition.to_string().strip().splitlines() or [""]
+            definitions[name] = (f"[^{name}]: " + lines[0]
+                                 + "".join("\n    " + line for line in lines[1:]) + "\n")
+        return definitions
+
+    def to_string(self, include_footnotes=True) -> str:
         out = ""
         for child in self.children:
             out += child.to_string()
+        if include_footnotes:
+            for definition in self.footnote_definitions().values():
+                out += "\n\n" + definition
         return out
 
     def get_structures(self)->List[SectionStructure]:

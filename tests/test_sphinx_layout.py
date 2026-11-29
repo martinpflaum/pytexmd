@@ -97,7 +97,7 @@ class SphinxLayoutTests(unittest.TestCase):
                 "1.0",
             )
             source = root / "source"
-            (source / "_static").mkdir()
+            (source / "_static").mkdir(exist_ok=True)
             (source / "references.bib").write_text("", encoding="utf-8")
             (source / "index.md").write_text(
                 """# Page

@@ -1,0 +1,226 @@
+import io
+import tempfile
+import unittest
+import warnings
+from pathlib import Path
+
+from sphinx.application import Sphinx
+from sphinx.util.docutils import docutils_namespace
+
+from pytexmd.filter import core, string_to_tree
+from pytexmd.filter.assets import copy_graphics
+from pytexmd.filter.file_maker import split_document_to_files
+from pytexmd.filter.extended import ConversionWarning
+
+
+class ExtendedFilterTests(unittest.TestCase):
+    def setUp(self):
+        core.USED_LABELS.clear()
+        core.LABEL_TO_LABEL_TYPE.clear()
+        core.LABEL_TO_RENAME.clear()
+
+    def convert(self, content, preamble=""):
+        return string_to_tree(preamble + r"\begin{document}" + content + r"\end{document}")
+
+    def test_code_is_preserved_before_every_transformation(self):
+        content = r"""\begin{lstlisting}[language=Python]
+print("{% $x$ <tag> \\section{fake}")
+``` embedded fence
+\end{lstlisting}
+\verb|\ref{raw} % $x$| and \texttt{a_b{c}}
+\begin{minted}[linenos]{python}
+x = {"a": 1} # 100%
+\end{minted}
+\begin{verbatim}
+\newcommand{\foo}{bar}
+\foo
+\end{verbatim}
+"""
+        output = self.convert(content).to_string()
+        self.assertIn('print("{% $x$ <tag>', output)
+        self.assertIn("````python", output)
+        self.assertIn(r"`\ref{raw} % $x$`", output)
+        self.assertIn('x = {"a": 1} # 100%', output)
+        self.assertIn(r"\newcommand{\foo}{bar}", output)
+        self.assertIn("`a_b{c}`", output)
+
+    def test_links_references_and_citations(self):
+        output = self.convert(r"""
+\href{https://example.org/a?q=100%25}{A \textbf{link}}
+\url{https://example.org/a_b}
+\begin{figure}\caption{A}\label{fig:a}\end{figure}
+\autoref{fig:a}, \nameref{fig:a}, \hyperref[fig:a]{custom}, \cref{fig:a,fig:a}
+\citep[see][p. 2]{one,two} \citet{one} \parencite{two} \textcite{two}
+""").to_string()
+        self.assertIn("[A **link**](<https://example.org/a?q=100%25>)", output)
+        self.assertIn("[custom](#fig:a_0)", output)
+        self.assertIn("{cite:p}`{see}one,two{p. 2}`", output)
+        self.assertIn("{cite:t}`one`", output)
+        self.assertNotIn("ERROR_UNDEFINED", output)
+
+    def test_footnotes_use_the_full_filter_pipeline(self):
+        output = self.convert(r"""Text\footnote{A \textbf{bold} note with $x^2$.}
+Mark\footnotemark[9] here.\footnotetext[9]{Separate \emph{note}.}
+""").to_string()
+        self.assertIn("[^pytexmd-note-1]", output)
+        self.assertIn("[^pytexmd-note-1]: A **bold** note with $x^2$.", output)
+        self.assertIn("[^pytexmd-note-9]: Separate *note*.", output)
+
+    def test_formatting_and_nested_description_lists(self):
+        output = self.convert(r"""
+\begin{description}\item[Term] A \underline{line}, \textsc{Small},
+\textsuperscript{up}, \textsubscript{down}, \textcolor{red}{red}.
+\begin{itemize}\item Nested\end{itemize}
+\item[Next] \colorbox{yellow}{highlight}\end{description}
+\begin{quote}A \textbf{quote}\end{quote}
+\begin{center}Centered\end{center}
+\begin{flushright}Right\end{flushright}
+""").to_string()
+        for expected in ("**Term**", "**Next**", "Nested", "<u>line</u>", "<sup>up</sup>",
+                         "<sub>down</sub>", "color: red", "background-color: yellow",
+                         "> A **quote**", "{container} pytexmd-center", "{container} pytexmd-flushright"):
+            self.assertIn(expected, output)
+
+    def test_tables_spans_widths_and_longtable(self):
+        output = self.convert(r"""
+\begin{tabularx}{\textwidth}{p{2cm}cr}
+\toprule \multicolumn{2}{c}{\textbf{Header}} & Third \\
+\multirow{2}{*}{A} & $x$ & B \\
+& C & D \\ \bottomrule
+\end{tabularx}
+\begin{longtable}{ll}\caption{Values}\label{tab:long}\\
+H & V \\\endfirsthead H & V \\\endhead
+A & B \\\end{longtable}
+""").to_string()
+        self.assertIn('colspan="2"', output)
+        self.assertIn('rowspan="2"', output)
+        self.assertIn("**Header**", output)
+        self.assertIn("width: 2cm", output)
+        self.assertIn("(tab:long_0)=", output)
+        self.assertNotIn(r"\endhead", output)
+
+    def test_tikz_libraries_styles_options_and_tikzcd(self):
+        output = self.convert(r"""
+\begin{figure}
+\subfloat[First]{\begin{tikzpicture}[scale=2]\node[mine] {$x$};\end{tikzpicture}}
+\subfigure[Second]{\begin{tikzcd}A \arrow[r] & B\end{tikzcd}}
+\caption{Diagrams}\end{figure}
+\tikz[baseline]{\draw (0,0) -- (1,1);}
+""", r"\usetikzlibrary{arrows.meta}\tikzset{mine/.style={draw,red}}").to_string()
+        self.assertIn(":libs: arrows.meta", output)
+        self.assertIn(r"\tikzset{mine/.style={draw,red}}", output)
+        self.assertIn(r"\begin{tikzpicture}[scale=2]", output)
+        self.assertIn(r"\begin{tikzcd}A \arrow[r] & B\end{tikzcd}", output)
+        self.assertIn(r"\tikz[baseline]{\draw (0,0) -- (1,1);}", output)
+        self.assertIn("First", output)
+
+    def test_diagrams_inside_display_math_and_literal_configuration(self):
+        output = self.convert(r"""
+\begin{verbatim}
+\tikzset{fake/.style={blue}}
+\end{verbatim}
+\begin{equation}\begin{tikzcd}A \arrow[r] & B\end{tikzcd}\label{diag:a}\end{equation}
+\ref{diag:a}
+""").to_string()
+        self.assertNotIn("PYTEXMDLITERAL", output)
+        self.assertIn("{tikz}", output)
+        self.assertNotIn("{math}", output)
+        self.assertEqual(output.count(r"\tikzset{fake/.style={blue}}"), 1)
+        self.assertIn("[diagram](#diag:a_0)", output)
+
+    def test_math_text_and_grouped_colors(self):
+        output = self.convert(r"""$\texttt{one}+\texttt{two}+\textcolor{red}{x}$
+{\color{red}Red} normal \textcolor[RGB]{0,128,255}{Blue}
+\chapter{\texttt{Code}}
+""").to_string()
+        self.assertIn(r"\texttt{one}+\texttt{two}+\textcolor{red}{x}", output)
+        self.assertIn('<span style="color: red">Red</span> normal', output)
+        self.assertIn("color: #0080ff", output)
+        self.assertIn("# `Code`", output)
+        self.assertNotIn("PYTEXMDLITERAL", output)
+
+    def test_footnotes_follow_split_sections(self):
+        document = self.convert(r"\section{First}One\footnote{First note.}"
+                                r"\section{Second}Two\footnote{Second note.}")
+        with tempfile.TemporaryDirectory() as directory:
+            split_document_to_files(document, directory)
+            first = Path(directory, "first.md").read_text(encoding="utf-8")
+            second = Path(directory, "second.md").read_text(encoding="utf-8")
+        self.assertIn("[^pytexmd-note-1]: First note.", first)
+        self.assertNotIn("Second note.", first)
+        self.assertIn("[^pytexmd-note-2]: Second note.", second)
+        self.assertNotIn("First note.", second)
+
+    def test_graphics_options_and_resource_copying(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "pictures").mkdir()
+            (root / "pictures" / "sample.png").write_bytes(b"image")
+            source = r"\graphicspath{{pictures/}}\begin{document}\includegraphics[scale=.5,angle=90,trim=1 2 3 4,clip]{sample}\end{document}"
+            source = copy_graphics(source, root / "main.tex", root / "output", {})
+            self.assertTrue((root / "output/_pytexmd_assets/pictures/sample.png").exists())
+            self.assertIn("{/_pytexmd_assets/pictures/sample.png}", source)
+            output = string_to_tree(source).to_string()
+            self.assertIn(":scale: 50%", output)
+            self.assertIn("rotate(-90deg)", output)
+            self.assertIn("inset(4pt 3pt 2pt 1pt)", output)
+
+    def test_legacy_subfloat_graphics_and_caption_references(self):
+        output = self.convert(r"\begin{figure}\subfloat[Left]{\includegraphics{left.png}\label{fig:left}}"
+                              r"\subfigure[Right]{\includegraphics{right.png}}\caption{Both}\end{figure}"
+                              r"\nameref{fig:left}").to_string()
+        self.assertIn("{image} left.png", output)
+        self.assertIn("{image} right.png", output)
+        self.assertIn("[Left](#fig:left_0)", output)
+
+    def test_mixed_nested_constructs_are_parsed_from_the_outside(self):
+        output = self.convert(r"""
+\href{https://example.org}{\includegraphics{linked.png}}
+\footnote{Before \begin{itemize}\item A \textcolor{red}{word} and $x$.\end{itemize}}
+\begin{tabular}{ll}\textcolor{blue}{Blue} & \verb|a&b| \\\end{tabular}
+""").to_string()
+        self.assertIn("{image} linked.png", output)
+        self.assertIn(":target: https://example.org", output)
+        self.assertIn("Before", output)
+        self.assertIn("color: red", output)
+        self.assertIn("color: blue", output)
+        self.assertIn("`a&b`", output)
+        self.assertNotIn("brace_error", output)
+
+    def test_diagnostics_exclude_code_math_and_tikz(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", ConversionWarning)
+            document = self.convert(r"\unknown{content} $\alpha$ \verb|\codeonly| "
+                                    r"\begin{tikzpicture}\draw (0,0)--(1,1);\end{tikzpicture}")
+        self.assertEqual([item.construct for item in document.diagnostics], [r"\unknown"])
+        self.assertEqual(len(caught), 1)
+
+    def test_sphinx_renders_table_cells_notes_and_links(self):
+        source = r"""\chapter{Example}
+\href{https://example.org}{A \textbf{link}} and note\footnote{A \emph{note}.}
+\begin{tabular}{lc}\multicolumn{2}{c}{\textbf{Heading}}\\A & $x$\\\end{tabular}
+\begin{center}Centered\end{center}
+\citep[see][p. 2]{one,two} \citet{one}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "conf.py").write_text("extensions=['myst_parser','sphinxcontrib.bibtex']\nbibtex_bibfiles=['refs.bib']\nmyst_enable_extensions=['colon_fence','dollarmath','deflist']\n", encoding="utf-8")
+            (root / "refs.bib").write_text('@book{one,author={Alice Example},title={One},year={2020},publisher={Press}}\n@book{two,author={Bob Example},title={Two},year={2021},publisher={Press}}', encoding="utf-8")
+            (root / "index.md").write_text(self.convert(source).to_string() + '\n\n```{bibliography}\n```\n', encoding="utf-8")
+            warning = io.StringIO()
+            with docutils_namespace():
+                app = Sphinx(str(root), str(root), str(root / "html"), str(root / "doctrees"), "html",
+                             status=io.StringIO(), warning=warning, freshenv=True)
+                app.build(force_all=True)
+            output = (root / "html/index.html").read_text(encoding="utf-8")
+            self.assertEqual(warning.getvalue(), "")
+            self.assertIn("<strong>Heading</strong>", output)
+            self.assertIn('colspan="2"', output)
+            self.assertIn('class="footnote', output)
+            self.assertIn("<strong>link</strong>", output)
+            self.assertIn("see", output)
+            self.assertIn("p. 2", output)
+
+
+if __name__ == "__main__":
+    unittest.main()

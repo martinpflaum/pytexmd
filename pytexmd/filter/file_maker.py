@@ -8,7 +8,7 @@ __all__ = ["string_to_tree",
            "string_to_filename",
            ]
 
-from . import preprocessor,enumitem,equations,antibugs,core,splitting, text
+from . import preprocessor,enumitem,equations,antibugs,core,splitting, text, figures, extended
 
 from typing import List
 from pathlib import Path
@@ -61,6 +61,7 @@ def string_to_tree(string:str)->core.Document:
         print(doc.to_string())
         ```
     """
+    string, literals = extended.protect_literals(string)
     string = antibugs.no_more_bugs_begin(string)
     
     string  = preprocessor.run_preprocessor(string)
@@ -71,11 +72,18 @@ def string_to_tree(string:str)->core.Document:
     all_expands += core.get_section_like_filters_top_lvl()
     theorem_searchers = text.get_theoremSearchers(string)
     para_searcher = text.ParaSearcher([s.theorem_env_name for s in theorem_searchers])
-    all_expands += [theorem_searchers + [para_searcher]]+[[text.Proof]]+ [enumitem.get_all_filters()]
-    all_expands += [equations.get_all_filters()]
-    all_expands += [text.get_all_filters()] 
+    # Parse the outermost construct first, regardless of its category. Separate
+    # passes would extract images/math/lists out of a command's braced argument
+    # before that command can consume it (e.g. a footnote containing a list).
+    content_filters = theorem_searchers + [para_searcher, text.Proof]
+    content_filters += enumitem.get_all_filters() + figures.get_all_filters()
+    content_filters += [text.Emph, text.Textbf, text.Textit, text.EqRef]
+    content_filters += extended.get_all_filters() + equations.get_all_filters()
+    content_filters += [extended.DiagramMathSearcher(literals),
+                        figures.FloatLabelSearcher(), extended.LiteralSearcher(literals)]
+    all_expands.append(content_filters)
     all_expands += [[core.OneArgumentJunkSearcher(r"\hspace")]]
-    junk_commands = ["\\sffamily","\\itshape","\\nonumber","\\noindent","\\indent","\\newpage","\\em"]
+    junk_commands = ["\\centering","\\sffamily","\\itshape","\\nonumber","\\noindent","\\indent","\\newpage","\\em"]
     #replace_mentdict = {"\\noindent":""}#"\\prerequisites ":"</p><h1 style=\"font-size:20px\">Prerequisites</h1><p>","\\N ":"\\mathbb{N}","\\id ":"id","\\GL ":"GL","\\Mat ":"\mathfrak{M}"}
     all_expands += [[core.JunkSearcher(elem) for elem in junk_commands]]
 
@@ -83,16 +91,22 @@ def string_to_tree(string:str)->core.Document:
     
     #all_expands = [basic_expands]
     #all_expands.append([section.Label])
-    all_expands.append([text.EqRef, text.Cref, text.Ref, text.Cite])
 
     
     number_within_equation = text.get_number_within_equation(string)
     
     pre_docmuent,document,post_document = text.Document.split_and_create(string,None)
+    document.literals = literals
     #document.globals.number_within_equation = number_within_equation
     
     for expand_on in all_expands:
         document.expand(expand_on)
+    index = 0
+    while index < len(document.footnotes):
+        for expand_on in all_expands:
+            document.footnotes[index][1].expand(expand_on)
+        index += 1
+    extended.diagnose(document)
     document.expand([core.JunkSearcher("{",save_split=False),core.JunkSearcher("}",save_split=False)])
     document.expand([core.JunkSearcher("\\ ",save_split=False)])
     
@@ -100,6 +114,13 @@ def string_to_tree(string:str)->core.Document:
     #pre_content are just commands
     print("processing finished! now the final file will be created.")
     document._finish_up()
+    for element in document.all_childs():
+        if isinstance(element, core.SectionLike):
+            for token, rendered in literals.items():
+                element.name = element.name.replace(token, rendered)
+    for _, definition in document.footnotes:
+        definition.expand([core.JunkSearcher("{", save_split=False), core.JunkSearcher("}", save_split=False)])
+        definition._finish_up()
     
     
     return document
@@ -505,7 +526,7 @@ def split_document_to_files(document_md, output_folder, depth=2, output_suffix="
         ```
     """
     # Convert document to string
-    content_string = document_md.to_string()
+    content_string = document_md.to_string(include_footnotes=False)
     
     # Parse hierarchical structure
     root = split_by_sections(content_string, depth)
@@ -522,6 +543,27 @@ def split_document_to_files(document_md, output_folder, depth=2, output_suffix="
     # Write files
     write_section_files(root, output_folder, depth, 0, output_suffix,
                         append_toc=["references"])
+    # Footnote definitions must live in the same file as their references.
+    definitions = document_md.footnote_definitions()
+    def add_notes(section):
+        path = Path(output_folder) / (string_to_filename(section['name']) + output_suffix)
+        content = path.read_text(encoding="utf-8")
+        pending = re.findall(r"\[\^(pytexmd-note-[\w-]+)\]", content)
+        included = set()
+        while pending:
+            name = pending.pop(0)
+            if name in included or name not in definitions:
+                continue
+            included.add(name)
+            content += "\n\n" + definitions[name]
+            pending.extend(re.findall(r"\[\^(pytexmd-note-[\w-]+)\]", definitions[name]))
+        if included:
+            path.write_text(content, encoding="utf-8")
+        if section.get('child_files'):
+            for child in section['children']:
+                add_notes(child)
+    if definitions:
+        add_notes(root)
 
     # Create a dedicated references page so sphinxcontrib.bibtex renders the
     # bibliography list.

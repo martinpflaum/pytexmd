@@ -100,6 +100,16 @@ def create_config_file(
 
         with open(config_path, "w", encoding="utf-8") as file:
             file.write(config_content)
+        static_dir = source_dir / "_static"
+        static_dir.mkdir(exist_ok=True)
+        (static_dir / "pytexmd.css").write_text(
+            ".pytexmd-center { text-align: center; }\n"
+            ".pytexmd-flushleft { text-align: left; }\n"
+            ".pytexmd-flushright { text-align: right; }\n"
+            ".pytexmd-table { border-collapse: collapse; margin: 1em 0; }\n"
+            ".pytexmd-table td { padding: .35em .7em; vertical-align: top; }\n",
+            encoding="utf-8",
+        )
 
         print(f"Configuration file created at {config_path}")
     except Exception as exc:
