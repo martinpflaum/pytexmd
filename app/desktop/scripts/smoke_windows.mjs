@@ -1,6 +1,6 @@
 // Windows-only end-to-end smoke test of the actual release WebView2 application.
 import { spawn } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
@@ -182,6 +182,49 @@ try {
   })()`, sessionId),true);
   await delay(50);
   assert.equal(await evaluate("document.querySelector('#log').textContent"),'Single build log');
+  assert.equal(await evaluate(`(async () => {
+    const originalPost = post;
+    let turns = 0;
+    post = async (url,body) => url === '/api/assistant/propose' ? {
+      message:'<img src=x onerror=alert(1)> Suggested changes',
+      changes: ++turns === 1 ? [
+        {id:'heading',before:'# Desktop smoke',after:'# Reviewed desktop',reason:'Clearer title'},
+        {id:'math',before:'x^2',after:'x^3',reason:'Requested equation edit'}
+      ] : [{id:'heading2',before:'# Desktop smoke',after:'# Another title',reason:'Title'}]
+    } : originalPost(url,body);
+    try {
+      document.querySelector('#assistantButton').click();
+      await new Promise(resolve => setTimeout(resolve,100));
+      const before = state.drafts.get(state.page.path).markdown;
+      document.querySelector('#assistantPrompt').value = 'Suggest improvements';
+      document.querySelector('#assistantChatForm').requestSubmit();
+      await new Promise(resolve => setTimeout(resolve,150));
+      if (state.drafts.get(state.page.path).markdown !== before) throw new Error('Proposal changed source before approval');
+      if (document.querySelector('#assistantConversation img')) throw new Error('Assistant text was rendered as HTML');
+      const cards = document.querySelectorAll('.assistant-change');
+      if (cards.length !== 2 || !cards[0].querySelector('.removed') || !cards[0].querySelector('.added')) throw new Error('Before/after previews missing');
+      cards[0].querySelectorAll('button')[1].click();
+      if (state.drafts.get(state.page.path).markdown !== before) throw new Error('Decline changed source');
+      document.querySelector('.assistant-change[data-decision="pending"] button').click();
+      await new Promise(resolve => setTimeout(resolve,150)); await state.draftQueue;
+      const accepted = state.drafts.get(state.page.path).markdown;
+      if (!accepted.includes('x^3') || accepted.includes('Reviewed desktop')) throw new Error('Accept did not apply only the approved edit');
+      await travelHistory(false);
+      if (state.drafts.get(state.page.path).markdown !== before) throw new Error('Accepted edit was not undoable');
+      document.querySelector('#assistantPrompt').value = 'Another suggestion';
+      document.querySelector('#assistantChatForm').requestSubmit();
+      await new Promise(resolve => setTimeout(resolve,150));
+      await stageVisualChange({kind:'page',index:0,value:before+'\\nManual edit.\\n'});
+      document.querySelector('.assistant-change[data-decision="pending"] button').click();
+      await new Promise(resolve => setTimeout(resolve,100));
+      if (!document.querySelector('#assistantChatStatus').textContent.includes('page changed')) throw new Error('Stale proposal was not rejected');
+      if (!state.drafts.get(state.page.path).markdown.includes('Manual edit.')) throw new Error('Stale proposal overwrote manual work');
+      document.querySelector('#closeAssistant').click();
+      return true;
+    } finally { post = originalPost; }
+  })()`, sessionId),true);
+  assert.match(readFileSync(path.join(project,'source','index.md'),'utf8'),/x\^2/);
+  assert.doesNotMatch(readFileSync(path.join(project,'source','index.md'),'utf8'),/x\^3|Manual edit/);
   if (process.argv[3]) {
     await evaluate("document.querySelector('#previewTheme').value='light';updatePreviewAppearance()",sessionId);
     await delay(100);

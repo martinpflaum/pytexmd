@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, confirm } from "@tauri-apps/plugin-dialog";
 import "./style.css";
+import { setupAssistant } from "./assistant";
 
 type Info = { recent: string[]; tool_directories: string[]; tools: Record<string, string | null> };
 type Project = { root: string; editor_url: string; built: boolean };
@@ -159,6 +160,7 @@ element("saveSettings").onclick = () => void (async () => {
 window.addEventListener("message", event => {
   if (!project || event.source !== frame.contentWindow || event.origin !== new URL(project.editor_url).origin) return;
   if (event.data?.type === "pytexmd-desktop-dirty") dirty = Boolean(event.data.dirty);
+  if (event.data?.type === "pytexmd-open-settings") tab("settings");
   if (event.data?.type === "pytexmd-build-log" && typeof event.data.log === "string") {
     element("log").textContent = "";
     appendLog(event.data.log);
@@ -181,6 +183,7 @@ async function boot() {
     await invoke("quit_app");
   });
   info = await request<Info>("info"); connected = true; setBusy(false); renderInfo(info);
+  setupAssistant(request);
   element("connection").textContent = "● Python connected"; element("connection").classList.add("ready"); status("Ready to open or import a project");
 }
 void boot().catch(failure);
