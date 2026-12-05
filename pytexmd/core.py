@@ -38,7 +38,7 @@ def process_file(
     Example:
         process_file("main.tex", "docs")
     """
-    latex_content = load_tex_file(input_file)
+    latex_content = load_tex_file(input_file, exclude_directories=(output_folder,))
     file_string = latex_content.content
     create_sphinx_documentation(output_folder,project_name,author,version)
     source_folder = os.path.join(output_folder, "source")

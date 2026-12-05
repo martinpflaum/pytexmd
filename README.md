@@ -213,6 +213,11 @@ The repository keeps the reusable conversion library in `pytexmd/`. The two
 applications are separated into `app/PytexmdConverter/` and
 `app/PytexmdEditor/`.
 
+The combined **PyTeXmd Desktop** application provides conversion and editing in
+one Tauri window, with a bundled Python runtime. Windows installers and Linux
+Debian/AppImage packages are built by the Desktop installers workflow. See the
+[desktop build and installation guide](app/desktop/README.md).
+
 ### LaTeX filter coverage
 
 The conversion pipeline includes the following additional filters:

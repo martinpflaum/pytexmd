@@ -13,9 +13,15 @@ const state = {
   inspectorChanged: false,
   buildDirty: false,
   saveInProgress: false,
+  drafts: new Map(),
+  originals: new Map(),
+  draftQueue: Promise.resolve(),
+  undoStack: [],
+  redoStack: [],
 };
 
 const $ = (id) => document.getElementById(id);
+if (window.PYTEXMD_API_BASE) document.body.classList.add("desktop-embedded");
 const emptyInspectorDefault = $("emptyInspector").innerHTML;
 
 function toast(message) {
@@ -29,6 +35,12 @@ function setBusy(value) {
   document.querySelectorAll("button").forEach((button) => {
     if (!button.closest("dialog")) button.disabled = value;
   });
+  $("inspectorForm").querySelectorAll("input,textarea,select").forEach(field => {
+    if (value && !field.disabled) { field.dataset.busyLocked = "true"; field.disabled = true; }
+    else if (!value && field.dataset.busyLocked) { field.disabled = false; delete field.dataset.busyLocked; }
+  });
+  $("preview").style.pointerEvents = value ? "none" : "";
+  $("preview").contentWindow?.postMessage({ type: "pytexmd-editing-busy", busy: value }, location.origin);
   if (!value) updatePageActions();
 }
 
@@ -46,6 +58,11 @@ function pendingEditCount() {
 function updatePendingStatus() {
   const count = pendingEditCount();
   const needsBuild = state.buildDirty || count > 0 || state.inspectorChanged;
+  $("undoButton").disabled = !state.undoStack.length && !state.inspectorChanged;
+  $("redoButton").disabled = !state.redoStack.length;
+  if (window.PYTEXMD_API_BASE && window.parent !== window) {
+    window.parent.postMessage({ type: "pytexmd-desktop-dirty", dirty: count > 0 || state.inspectorChanged }, "*");
+  }
   $("saveButton").textContent = count ? `Save (${count})` : "Save";
   $("buildButton").textContent = needsBuild ? "Rebuild *" : "Rebuild";
   $("buildButton").classList.toggle("dirty", needsBuild);
@@ -65,13 +82,19 @@ function setInspectorChanged(value) {
 }
 
 function showLog(log) {
-  $("buildLog").textContent = log || "Build completed.";
+  if (window.PYTEXMD_API_BASE) {
+    $("buildLog").classList.remove("visible");
+    if (log) window.parent.postMessage({ type:"pytexmd-build-log", log }, "*");
+    return;
+  }
+  if (!log) return;
+  $("buildLog").textContent = log.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "");
   $("buildLog").classList.add("visible");
   setStatus("Ready");
 }
 
 async function request(url, options) {
-  const response = await fetch(url, options);
+  const response = await fetch((window.PYTEXMD_API_BASE || "") + url, options);
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "Request failed");
   return data;
@@ -125,6 +148,7 @@ function sourceDisplayText(source) {
 }
 
 function resolveSourceElement(message) {
+  if (message.value === undefined) return currentSourceElement(message.kind, message.index);
   const candidates = state.elements.filter((item) => item.kind === message.kind);
   const nestedSibling = candidates.find(
     (item) =>
@@ -234,7 +258,7 @@ async function handlePageContextAction(action) {
     return;
   }
   if (action === "delete") {
-    if (!confirm(`Delete "${page.title}"? A backup will be retained.`)) return;
+    if (!await confirmAction(`Delete "${page.title}"? A backup will be retained.`)) return;
     await managePage("/api/pages/delete", { path: page.path }, "index.md");
     return;
   }
@@ -243,7 +267,7 @@ async function handlePageContextAction(action) {
     const result = await managePage("/api/pages/paste", {
       source: clipboard.path,
       target: page.path,
-      position: action.removeprefix("paste-"),
+      position: action.slice("paste-".length),
       mode: clipboard.mode,
     });
     if (result && clipboard.mode === "cut") state.pageClipboard = null;
@@ -317,19 +341,14 @@ async function loadProject(selectedPath = null) {
 }
 
 async function openPage(page, navigatePreview = true) {
-  if (state.inspectorChanged && !stageInspectorChange()) return;
+  if (state.inspectorChanged && !await stageInspectorChange()) return;
+  await state.draftQueue;
   const loadSequence = ++state.pageLoadSequence;
   state.previewPath = null;
   state.selection = null;
   state.elements = [];
   let data = await request(`/api/page?path=${encodeURIComponent(page.path)}`);
-  const pending = state.pendingEdits.get(page.path);
-  if (pending?.size) {
-    data = await post("/api/visual-preview", {
-      path: page.path,
-      changes: [...pending.values()].map((entry) => entry.change),
-    });
-  }
+  if (state.drafts.has(page.path)) data = state.drafts.get(page.path);
   if (loadSequence !== state.pageLoadSequence) return;
   state.page = page;
   state.elements = data.elements;
@@ -358,11 +377,11 @@ function highlightMyst(value) {
 }
 
 function updateRawHighlight() {
-  $("rawHighlight").innerHTML = highlightMyst($("elementValue").value);
+  $("rawHighlight").innerHTML = highlightMyst($("elementValue").value) + "\n";
 }
 
 function syncRawSource() {
-  $("elementValue").value = $("rawHighlight").innerText.replace(/\r/g, "");
+  return $("elementValue").value;
 }
 
 function setInspectorTab(tab) {
@@ -414,6 +433,32 @@ function selectElement(message) {
 
   const kind = source.kind;
   const structuredList = kind === "list" && source.metadata?.style !== "raw";
+  const media = ["image", "figure"].includes(kind) && source.metadata?.format !== "container";
+  const table = kind === "table" && source.metadata?.structured;
+  $("imageEditor").classList.toggle("hidden", !media);
+  if (media) {
+    for (const key of ["path", "alt", "width", "height", "align", "caption"]) {
+      $("image" + key[0].toUpperCase() + key.slice(1)).value = source.metadata?.[key] || "";
+    }
+    $("imageCaptionLabel").classList.toggle("hidden", kind === "image");
+    $("imageUpload").value = "";
+  }
+  $("codeEditor").classList.toggle("hidden", kind !== "code");
+  if (kind === "code") {
+    $("codeLanguage").value = source.metadata?.language || "";
+    $("codeContent").value = source.metadata?.content || "";
+  }
+  $("tableEditor").classList.toggle("hidden", !table);
+  if (table) {
+    $("tableCaption").value = source.metadata.caption || "";
+    $("tableHeaders").value = source.metadata.header_rows || 0;
+    renderTableGrid(source.metadata.rows);
+  }
+  $("footnoteEditor").classList.toggle("hidden", kind !== "footnote");
+  if (kind === "footnote") {
+    $("footnoteIdentifier").value = source.metadata.identifier;
+    $("footnoteContent").value = source.metadata.content;
+  }
   const generalText = [
     "heading",
     "paragraph",
@@ -453,7 +498,7 @@ function selectElement(message) {
     kind === "admonition" ||
     kind === "equation" ||
     kind === "tikz" ||
-    structuredList;
+    structuredList || media || table || kind === "code" || kind === "footnote";
   $("generalUnavailable").classList.toggle("hidden", hasGeneral);
 
   const nesting = source.metadata?.nesting;
@@ -483,6 +528,27 @@ function selectElement(message) {
   };
   $("fieldHelp").textContent = help[kind] || "Raw contains the exact selected MyST source.";
   setInspectorChanged(false);
+}
+
+function renderTableGrid(rows) {
+  $("tableGrid").replaceChildren();
+  rows.forEach((cells, rowIndex) => {
+    const row = document.createElement("div"); row.className = "table-row";
+    cells.forEach((value, colIndex) => {
+      const cell = document.createElement("input"); cell.value = value;
+      cell.setAttribute("aria-label", `Row ${rowIndex + 1}, column ${colIndex + 1}`); row.append(cell);
+    });
+    const remove = document.createElement("button"); remove.type = "button"; remove.textContent = "×";
+    remove.className = "mini-button danger"; remove.setAttribute("aria-label", `Remove row ${rowIndex + 1}`);
+    remove.onclick = () => {
+      if ($("tableGrid").children.length <= 1) return toast("Keep at least one row.");
+      row.remove(); setInspectorChanged(true);
+    };
+    row.append(remove); $("tableGrid").append(row);
+  });
+}
+function tableRows() {
+  return [...$("tableGrid").children].map(row => [...row.querySelectorAll("input")].map(cell => cell.value));
 }
 
 function renderListEditor(metadata) {
@@ -583,22 +649,65 @@ function editsOverlap(first, second) {
   );
 }
 
-function stageVisualChange(change) {
+async function stageVisualChange(change) {
   const pagePath = state.page?.path;
   if (!pagePath) return false;
-  const source = currentSourceElement(change.kind, change.index);
-  const entry = { change, ancestors: sourceAncestors(source) };
-  const edits = state.pendingEdits.get(pagePath) || new Map();
-  for (const [key, pending] of edits) {
-    if (editsOverlap(entry, pending)) edits.delete(key);
+  const apply = async () => {
+    const before = state.drafts.get(pagePath) || await request(`/api/page?path=${encodeURIComponent(pagePath)}`);
+    if (!state.originals.has(pagePath)) state.originals.set(pagePath, before);
+    const after = await post("/api/source-preview", { path: pagePath, markdown: before.markdown, changes: [change] });
+    if (after.markdown === before.markdown) return true;
+    const key = `${pagePath}:${change.kind}:${change.index}`;
+    const previous = state.undoStack.at(-1);
+    if (previous?.key === key && Date.now() - previous.time < 800) {
+      previous.after = after; previous.time = Date.now();
+    } else {
+      state.undoStack.push({ path: pagePath, before, after, key, time: Date.now(), selection: { ...state.selection } });
+      if (state.undoStack.length > 100) state.undoStack.shift();
+    }
+    state.redoStack = [];
+    setDraft(pagePath, after);
+    return true;
+  };
+  const result = state.draftQueue.then(apply);
+  state.draftQueue = result.catch(() => {});
+  return result;
+}
+
+function setDraft(path, data) {
+  if (state.originals.get(path)?.markdown === data.markdown) {
+    state.drafts.delete(path); state.pendingEdits.delete(path);
+  } else {
+    state.drafts.set(path, data);
+    state.pendingEdits.set(path, new Map([["page:0", { change: { kind: "page", index: 0, value: data.markdown }, ancestors: [] }]]));
   }
-  edits.set(`${change.kind}:${change.index}`, entry);
-  state.pendingEdits.set(pagePath, edits);
+  if (state.page?.path === path) state.elements = data.elements;
   updatePendingStatus();
-  return true;
+}
+
+async function travelHistory(redo = false) {
+  if (state.inspectorChanged && !await stageInspectorChange()) return;
+  await state.draftQueue;
+  const from = redo ? state.redoStack : state.undoStack;
+  const to = redo ? state.undoStack : state.redoStack;
+  const entry = from.pop();
+  if (!entry) return;
+  to.push(entry); entry.time = 0;
+  setDraft(entry.path, redo ? entry.after : entry.before);
+  const page = state.pages.find(item => item.path === entry.path);
+  if (state.page?.path !== entry.path && page) await openPage(page, false);
+  const source = currentSourceElement(entry.selection.kind, entry.selection.index) || currentSourceElement("page", 0);
+  if (source) selectElement({ kind: source.kind, index: source.index });
+  const snapshot = redo ? entry.after : entry.before;
+  $("preview").contentWindow?.postMessage({ type: "pytexmd-history", elements: snapshot.elements, markdown:snapshot.markdown }, location.origin);
+  setStatus(`${redo ? "Redo" : "Undo"} applied to draft. Rebuild refreshes the rendered preview.`);
+  updatePendingStatus();
 }
 
 async function refreshDraftElements() {
+  await state.draftQueue;
+  const draft = state.drafts.get(state.page?.path);
+  if (draft) { state.elements = draft.elements; return; }
   const pagePath = state.page?.path;
   const pending = pagePath ? state.pendingEdits.get(pagePath) : null;
   if (!pagePath || !pending?.size) return;
@@ -633,9 +742,11 @@ async function refreshCurrentSource() {
 
 async function persistPending(rebuildAfter = false) {
   if (state.saveInProgress) return false;
-  if (state.inspectorChanged && !stageInspectorChange()) return false;
+  if (state.inspectorChanged && !await stageInspectorChange()) return false;
+  await state.draftQueue;
   const pages = [...state.pendingEdits].map(([path, edits]) => ({
     path,
+    base_revision: state.originals.get(path)?.revision,
     changes: [...edits.values()].map((entry) => entry.change),
   }));
   if (!pages.length && !rebuildAfter) {
@@ -650,6 +761,7 @@ async function persistPending(rebuildAfter = false) {
       ? await post("/api/visual-save-batch", { pages, rebuild: rebuildAfter })
       : await post("/api/build");
     state.pendingEdits.clear();
+    state.drafts.clear(); state.originals.clear(); state.undoStack = []; state.redoStack = [];
     state.buildDirty = rebuildAfter ? false : state.buildDirty || pages.length > 0;
     setInspectorChanged(false);
     $("preview").contentWindow?.postMessage(
@@ -677,7 +789,7 @@ async function persistPending(rebuildAfter = false) {
 }
 
 async function deleteBuild() {
-  if (!confirm("Delete the generated Sphinx build folder? Source files are not affected.")) {
+  if (!await confirmAction("Delete the generated Sphinx build folder? Source files are not affected.")) {
     return;
   }
   setBusy(true);
@@ -868,10 +980,25 @@ function buildInsertion(kind, title, target, content) {
   if (["link", "citation", "reference", "proof_reference", "label"].includes(kind) && !target) {
     throw new Error("A target, URL, citation key, or label is required.");
   }
-  if (target && !["link", "citation", "admonition"].includes(kind) && !/^[A-Za-z0-9_.:-]+$/.test(target)) {
+  if (target && !["link", "citation", "admonition", "image", "figure"].includes(kind) && !/^[A-Za-z0-9_.:-]+$/.test(target)) {
     throw new Error("Labels may contain letters, numbers, underscores, dots, colons, and hyphens.");
   }
   switch (kind) {
+    case "text": return content || title || "New paragraph.";
+    case "image":
+    case "figure":
+      if (!target) throw new Error("An image path or URL is required.");
+      return directive(kind, target, "", kind === "figure" ? content : "", title ? [`:alt: ${title}`] : []);
+    case "code": return directive("code-block", title || "text", "", content);
+    case "table": {
+      const rows = content.split("\n").filter(line => line.trim()).map(line => line.split("\t"));
+      if (!rows.length || new Set(rows.map(row => row.length)).size !== 1) throw new Error("Enter equally sized rows with tabs between columns.");
+      return directive("list-table", title, "", rows.map(row => "* " + row.map(cell => "- " + cell).join("\n  ")).join("\n"), [":header-rows: 1"]);
+    }
+    case "footnote":
+      if (!/^[\w-]+$/.test(title)) throw new Error("Use a footnote identifier containing letters, numbers, or hyphens.");
+      return `[^${title}]: ${content.split("\n").join("\n    ")}`;
+    case "tikz": return `${target ? `(${target})=\n` : ""}${directive("tikz", "", "", content)}`;
     case "section":
       return `${target ? `(${target})=\n` : ""}## ${title}${content ? `\n\n${content}` : ""}`;
     case "subsection":
@@ -939,19 +1066,27 @@ function buildInspectorChange() {
     change.tikz_content = $("tikzContent").value;
     change.tikz_scale = $("tikzScale").value;
   }
+  if (state.inspectorTab === "general") {
+    if (["image", "figure"].includes(kind) && !$("imageEditor").classList.contains("hidden")) {
+      change.fields = Object.fromEntries(["path", "alt", "width", "height", "align", "caption"].map(key => [key, $("image" + key[0].toUpperCase() + key.slice(1)).value]));
+    } else if (kind === "code") {
+      change.fields = { language: $("codeLanguage").value, content: $("codeContent").value };
+    } else if (kind === "table" && !$("tableEditor").classList.contains("hidden")) {
+      change.fields = { rows: tableRows(), caption: $("tableCaption").value, header_rows: Number($("tableHeaders").value) };
+    } else if (kind === "footnote") {
+      change.fields = { identifier: $("footnoteIdentifier").value, content: $("footnoteContent").value };
+    }
+  }
   return change;
 }
 
-function stageInspectorChange(refreshRaw = true) {
+async function stageInspectorChange(refreshRaw = true) {
   if (!state.selection) return false;
   try {
     const change = buildInspectorChange();
-    stageVisualChange(change);
+    await stageVisualChange(change);
     const source = currentSourceElement(change.kind, change.index);
-    $("elementValue").value =
-      change.kind === "heading" && !change.raw_source
-        ? `${source?.metadata?.prefix || ""}${change.value}`
-        : change.value;
+    $("elementValue").value = source?.metadata?.raw || source?.value || change.value;
     if (refreshRaw) updateRawHighlight();
     setInspectorChanged(false);
     return true;
@@ -965,23 +1100,25 @@ $("inspectorForm").onsubmit = (event) => {
   event.preventDefault();
 };
 $("inspectorForm").addEventListener("input", () => setInspectorChanged(true));
-$("inspectorForm").addEventListener("change", () => stageInspectorChange());
+$("inspectorForm").addEventListener("change", () => setInspectorChanged(true));
 
 $("addListItemButton").onclick = () => {
   addListItemRow();
   setInspectorChanged(true);
 };
-$("generalTabButton").onclick = () => {
-  if (!state.inspectorChanged || stageInspectorChange()) setInspectorTab("general");
+$("generalTabButton").onclick = async () => {
+  if (!state.inspectorChanged || await stageInspectorChange()) {
+    if (state.selection) selectElement({ ...state.selection });
+    setInspectorTab("general");
+  }
 };
-$("rawTabButton").onclick = () => {
-  if (!state.inspectorChanged || stageInspectorChange()) setInspectorTab("raw");
+$("rawTabButton").onclick = async () => {
+  if (!state.inspectorChanged || await stageInspectorChange()) setInspectorTab("raw");
 };
-$("rawHighlight").oninput = (event) => {
+$("elementValue").oninput = (event) => {
   event.stopPropagation();
-  syncRawSource();
+  updateRawHighlight();
   setInspectorChanged(true);
-  stageInspectorChange(false);
 };
 $("selectParentButton").onclick = () => {
   const kind = $("selectParentButton").dataset.parentKind;
@@ -1005,6 +1142,7 @@ $("newPageForm").onsubmit = async (event) => {
 $("addChildButton").onclick = () => {
   if (!state.selection || state.selection.kind !== "admonition") return;
   state.insertionMode = "child";
+  $("insertPositionLabel").classList.add("hidden");
   $("insertKind").value = $("childKind").value;
   configureInsertDialog();
 };
@@ -1036,11 +1174,21 @@ $("insertForm").onsubmit = async (event) => {
       $("insertDialog").close();
       const change = { ...state.selection, value };
       selectElement({ ...change, dirty: true });
-      stageVisualChange(change);
+      await stageVisualChange(change);
       toast("Child element staged. Use Save or Rebuild to write it.");
       return;
     }
-    throw new Error("Structures can only be inserted into a selected admonition.");
+    const draft = state.drafts.get(state.page.path) || await request(`/api/page?path=${encodeURIComponent(state.page.path)}`);
+    const source = draft.elements.find(item => item.kind === state.selection?.kind && item.index === state.selection?.index);
+    const lines = draft.markdown.split("\n");
+    const position = $("insertPosition").value;
+    const offset = position === "end" || !source || source.kind === "page"
+      ? lines.length : source.metadata.span[position === "before" ? 0 : 1];
+    lines.splice(offset, 0, "", insertion, "");
+    await stageVisualChange({ kind: "page", index: 0, value: lines.join("\n") });
+    selectElement({ kind: "page", index: 0 });
+    $("insertDialog").close();
+    toast("Content added to draft. Save or rebuild when ready.");
   } catch (error) {
     toast(error.message);
   }
@@ -1058,6 +1206,19 @@ document.addEventListener("pointerdown", (event) => {
   if (!event.target.closest("#pageContextMenu")) hidePageContextMenu();
 });
 document.addEventListener("keydown", (event) => {
+  const command = event.ctrlKey || event.metaKey;
+  const key = event.key.toLowerCase();
+  if (command && ["z", "y"].includes(key) && !event.altKey) {
+    // Keep the browser's character-level history while a text field is dirty.
+    // Applied changes and structural operations use the shared draft history.
+    if (state.inspectorChanged && event.target.matches("input,textarea,[contenteditable=true]")) return;
+    event.preventDefault(); travelHistory(key === "y" || event.shiftKey).catch(error => toast(error.message)); return;
+  }
+  if (command && key === "f") { event.preventDefault(); openFind(); return; }
+  if (command && key === "enter") { event.preventDefault(); persistPending(true); return; }
+  if (command && ["b", "i", "k"].includes(key) && activeTextField) {
+    event.preventDefault(); formatText({ b: "bold", i: "italic", k: "link" }[key]); return;
+  }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
     event.preventDefault();
     persistPending(false);
@@ -1084,17 +1245,20 @@ window.addEventListener("message", async (event) => {
   }
   if (event.data?.previewPath !== state.previewPath) return;
   if (event.data?.type === "pytexmd-select") {
-    if (state.inspectorChanged && !stageInspectorChange()) return;
+    if (state.inspectorChanged && !await stageInspectorChange()) return;
     if (!event.data.dirty) await refreshDraftElements();
     selectElement(event.data);
     if (event.data.dirty && state.selection) {
-      stageVisualChange({
+      await stageVisualChange({
         ...state.selection,
         value: event.data.value,
       });
     }
   }
   if (event.data?.type === "pytexmd-save-request") persistPending(false);
+  if (event.data?.type === "pytexmd-history-request") {
+    await travelHistory(Boolean(event.data.redo));
+  }
   if (event.data?.type === "pytexmd-commit") {
     const source =
       state.selection?.kind === event.data.kind
@@ -1104,15 +1268,183 @@ window.addEventListener("message", async (event) => {
       toast("This generated element is not independently editable. Select its parent block.");
       return;
     }
-    stageVisualChange({
+    await stageVisualChange({
       kind: source.kind,
       index: source.index,
       value: event.data.value,
     });
   }
   if (event.data?.type === "pytexmd-ready") {
+    updatePreviewAppearance();
     setStatus("Edit content, then use Save, Rebuild, or Ctrl+S");
   }
 });
+
+function updatePreviewAppearance() {
+  $("preview").contentWindow?.postMessage({ type: "pytexmd-appearance", theme: $("previewTheme").value, zoom: Number($("previewZoom").value) }, location.origin);
+}
+$("previewTheme").onchange = updatePreviewAppearance;
+$("previewZoom").onchange = updatePreviewAppearance;
+for (const [id, className, label] of [["togglePages", "pages-hidden", "pages"], ["toggleInspector", "inspector-hidden", "inspector"]]) {
+  $(id).onclick = () => {
+    const hidden = document.body.classList.toggle(className);
+    $(id).setAttribute("aria-pressed", String(hidden));
+    $(id).textContent = `${hidden ? "Show" : "Hide"} ${label}`;
+  };
+}
+
+let activeTextField = null;
+document.addEventListener("focusin", event => {
+  if (event.target.matches("textarea,#generalValue")) activeTextField = event.target;
+});
+function formatText(kind) {
+  const field = activeTextField || (state.inspectorTab === "raw" ? $("elementValue") : $("generalValue"));
+  if (!field || field.closest(".hidden")) return toast("Select a text field first.");
+  const start = field.selectionStart, end = field.selectionEnd;
+  const selected = field.value.slice(start, end) || "text";
+  let pair = { bold: ["**", "**"], italic: ["*", "*"], math: ["$", "$"], code: ["`", "`"] }[kind];
+  if (kind === "code") {
+    const fence = "`".repeat(Math.max(1, ...[...selected.matchAll(/`+/g)].map(match => match[0].length + 1)));
+    pair = [fence, fence];
+  }
+  if (kind === "link") {
+    const url = prompt("Link URL", "https://");
+    if (!url) return;
+    pair = ["[", `](<${url.replace(/>/g, "%3E")}>)`];
+  }
+  field.setRangeText(pair[0] + selected + pair[1], start, end, "select");
+  field.focus(); field.dispatchEvent(new Event("input", { bubbles: true }));
+}
+async function openFind() {
+  if (state.inspectorChanged && !await stageInspectorChange()) return;
+  setInspectorTab("raw"); $("findTools").classList.remove("hidden"); $("findText").focus();
+}
+function findMatch(replace = false, all = false) {
+  const field = $("elementValue"), needle = $("findText").value;
+  if (!needle) return;
+  const normalize = text => $("matchCase").checked ? text : text.toLowerCase();
+  const text = normalize(field.value), term = normalize(needle);
+  if (all) {
+    let result = "", cursor = 0, found, count = 0;
+    while ((found = text.indexOf(term, cursor)) !== -1) {
+      result += field.value.slice(cursor, found) + $("replaceText").value;
+      cursor = found + needle.length; count++;
+    }
+    field.value = result + field.value.slice(cursor);
+    if (count) field.dispatchEvent(new Event("input", { bubbles: true }));
+    $("findStatus").textContent = `${count} replacements`; return;
+  }
+  if (replace && normalize(field.value.slice(field.selectionStart, field.selectionEnd)) === term) {
+    field.setRangeText($("replaceText").value, field.selectionStart, field.selectionEnd, "end");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    return findMatch();
+  }
+  let index = text.indexOf(term, field.selectionEnd);
+  if (index === -1) index = text.indexOf(term);
+  $("findStatus").textContent = index === -1 ? "No matches" : `Match at character ${index + 1}`;
+  if (index !== -1) { field.focus(); field.setSelectionRange(index, index + needle.length); }
+}
+$("elementValue").onscroll = () => {
+  $("rawHighlight").scrollTop = $("elementValue").scrollTop;
+  $("rawHighlight").scrollLeft = $("elementValue").scrollLeft;
+};
+$("elementValue").addEventListener("keydown", event => {
+  if (event.key === "Tab") {
+    event.preventDefault(); event.target.setRangeText("  ", event.target.selectionStart, event.target.selectionEnd, "end");
+    event.target.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+});
+document.querySelectorAll("[data-format]").forEach(button => {
+  button.onmousedown = event => event.preventDefault();
+  button.onclick = () => formatText(button.dataset.format);
+});
+$("undoButton").onclick = () => travelHistory(false).catch(error => toast(error.message));
+$("redoButton").onclick = () => travelHistory(true).catch(error => toast(error.message));
+$("applyElementButton").onclick = async () => {
+  if (await stageInspectorChange()) { toast("Changes applied to draft. Save writes them to disk."); }
+};
+$("findButton").onclick = openFind;
+$("findNext").onclick = () => findMatch();
+$("replaceOne").onclick = () => findMatch(true);
+$("replaceAll").onclick = () => findMatch(true, true);
+$("tableAddRow").onclick = () => { const rows = tableRows(); rows.push(Array(rows[0]?.length || 2).fill("")); renderTableGrid(rows); setInspectorChanged(true); };
+$("tableAddColumn").onclick = () => { renderTableGrid(tableRows().map(row => [...row, ""])); setInspectorChanged(true); };
+$("tableRemoveColumn").onclick = () => {
+  const rows = tableRows(); if (rows[0]?.length <= 1) return toast("Keep at least one column.");
+  renderTableGrid(rows.map(row => row.slice(0, -1))); setInspectorChanged(true);
+};
+$("imageUpload").onchange = async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  try {
+    if (file.size > 20_000_000) throw new Error("Images must be smaller than 20 MB.");
+    const encoded = await new Promise((resolve, reject) => {
+      const reader = new FileReader(); reader.onload = () => resolve(reader.result.split(",")[1]); reader.onerror = reject; reader.readAsDataURL(file);
+    });
+    const asset = await post("/api/assets/image", { filename: file.name, data: encoded });
+    $("imagePath").value = asset.path; setInspectorChanged(true);
+    toast("Image imported into this project. Apply the image fields to use it.");
+  } catch (error) { toast(error.message); }
+};
+Object.assign(insertConfiguration, {
+  text: { title:null, target:null, content:"Paragraph content", help:"Add ordinary MyST text. Inline formatting and links are supported." },
+  image: { title:"Alternative text", target:"Image path or URL", content:null, help:"Add an image. You can import a local image from its inspector after inserting." },
+  figure: { title:"Alternative text", target:"Image path or URL", content:"Caption", help:"Add a figure with an editable image and caption." },
+  code: { title:"Language", target:null, content:"Code", help:"Add a code block. Its fence safely contains nested syntax." },
+  table: { title:"Caption", target:null, content:"Rows: use tabs between cells", help:"The first row is a header. Use the table inspector to add rows or columns later." },
+  footnote: { title:"Identifier", target:null, content:"Footnote content", help:"Add the matching [^identifier] reference in your text." },
+  tikz: { title:null, target:"Optional diagram label", content:"TikZ source", help:"Add a diagram using the project's existing TikZ libraries and configuration." },
+});
+for (const key of Object.keys(insertConfiguration)) {
+  if (![...$("insertKind").options].some(option => option.value === key)) $("insertKind").add(new Option(key.replaceAll("_", " "), key));
+}
+$("addContentButton").onclick = async () => {
+  if (state.inspectorChanged && !await stageInspectorChange()) return;
+  state.insertionMode = "page"; $("insertKind").value = $("addKind").value;
+  $("insertPositionLabel").classList.remove("hidden"); configureInsertDialog();
+};
+async function transformElement(remove) {
+  if (!state.selection || state.selection.kind === "page") return toast("Select an individual element first.");
+  if (state.inspectorChanged && !await stageInspectorChange()) return;
+  await state.draftQueue;
+  const draft = state.drafts.get(state.page.path) || await request(`/api/page?path=${encodeURIComponent(state.page.path)}`);
+  let source = draft.elements.find(item => item.kind === state.selection.kind && item.index === state.selection.index);
+  if (source?.kind === "directive_title") {
+    source = draft.elements.find(item => item.kind === "admonition" && item.metadata.span[0] === source.metadata.span[0]);
+  }
+  if (!source?.metadata?.span) return toast("Select an editable source element first.");
+  const [start, end] = source.metadata.block_span || source.metadata.span;
+  const lines = draft.markdown.split("\n");
+  const copy = lines.slice(start, end).filter(line => !/^\s*:(?:name|label):/.test(line));
+  if (!remove && source.kind === "footnote") {
+    let identifier = source.metadata.identifier + "-copy";
+    while (draft.markdown.includes(`[^${identifier}]:`)) identifier += "-copy";
+    copy[0] = copy[0].replace(/^\[\^[^]]+\]/, `[^${identifier}]`);
+  }
+  if (remove) lines.splice(start, end - start);
+  else lines.splice(end, 0, "", ...copy, "");
+  // Structural actions each get a separate undo step, even when clicked rapidly.
+  if (state.undoStack.length) state.undoStack.at(-1).time = 0;
+  await stageVisualChange({ kind:"page", index:0, value:lines.join("\n") });
+  if (state.undoStack.length) state.undoStack.at(-1).time = 0;
+  $("preview").contentWindow?.postMessage({ type:"pytexmd-structure", before:draft, after:state.drafts.get(state.page.path), source, remove },location.origin);
+  selectElement({ kind:"page", index:0 });
+  toast(remove ? "Element deleted from draft." : "Element duplicated in draft.");
+}
+$("duplicateElementButton").onclick = () => transformElement(false).catch(error => toast(error.message));
+$("deleteElementButton").onclick = () => transformElement(true).catch(error => toast(error.message));
+window.addEventListener("beforeunload", event => {
+  if (state.inspectorChanged || state.pendingEdits.size) { event.preventDefault(); event.returnValue = ""; }
+});
+
+function confirmAction(message) {
+  const dialog = $("confirmDialog");
+  $("confirmMessage").textContent = message;
+  dialog.returnValue = "cancel";
+  return new Promise(resolve => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), {once:true});
+    dialog.showModal();
+  });
+}
 
 loadProject().catch((error) => toast(error.message));

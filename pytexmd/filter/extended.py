@@ -61,6 +61,21 @@ def optional(text):
     return "", text
 
 
+def citation_affix(text):
+    """Render LaTeX notes without nested braces in bibtex role targets.
+
+    Sphinx citation affixes are plain text and their grammar forbids braces
+    inside the outer affix group, including braces used by TeX mathematics.
+    """
+    text = re.sub(r"\\([SP])(?![A-Za-z])", lambda match: {"S": "§", "P": "¶"}[match.group(1)], text)
+    text = re.sub(r"\\(?:text|textrm|textnormal|textbf|textit|emph|mathrm)\s*\{([^{}]*)\}", r"\1", text)
+    text = re.sub(r"\\[,;: ]", " ", text).replace(r"\!", "")
+    text = text.replace("~", " ").replace("$", "")
+    # Remaining groups cannot occur in a citation target; parentheses retain
+    # their grouping without accidentally becoming additional citation keys.
+    return text.replace("{", "(").replace("}", ")").replace("`", "'")
+
+
 def code_span(content):
     longest = max((len(m.group()) for m in re.finditer(r"`+", content)), default=0)
     fence = "`" * (longest + 1)
@@ -163,7 +178,16 @@ def protect_literals(source, render=True):
         # Read configuration only outside code, comments, and drawing bodies.
         clean = re.sub(r"(?m)(?<!\\)%[^\n]*", "", tokenized)
         for match in re.finditer(r"\\(usetikzlibrary|tikzset|pgfplotsset|newcommand)(?![A-Za-z])", clean):
-            value, rest = argument(clean[match.end():])
+            rest = clean[match.end():].lstrip()
+            if match.group(1) == "newcommand":
+                rest = rest.removeprefix("*").lstrip()
+                command = re.match(r"\\(?:[A-Za-z@]+|.)", rest)
+                if command:
+                    value, rest = command.group(), rest[command.end():]
+                else:
+                    value, rest = argument(rest)
+            else:
+                value, rest = argument(rest)
             if match.group(1) == "usetikzlibrary":
                 libraries.extend(x.strip() for x in value.split(","))
             elif match.group(1) == "newcommand":
@@ -343,8 +367,8 @@ class CommandSearcher(core.Searcher):
             keys = ",".join(key.strip() for key in keys.split(","))
             role = "t" if name in ("citet", "textcite") else "p"
             # Citation affixes use the installed sphinxcontrib-bibtex target syntax.
-            prenote = notes[0] if len(notes) == 2 else ""
-            postnote = notes[-1] if notes else ""
+            prenote = citation_affix(notes[0]) if len(notes) == 2 else ""
+            postnote = citation_affix(notes[-1]) if notes else ""
             targets = keys.split(",")
             if prenote:
                 targets[0] = "{" + prenote + "}" + targets[0]

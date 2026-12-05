@@ -135,7 +135,7 @@ def _clean_latex(text: str) -> str:
     return re.sub(r'\s+', ' ', text).strip()
 
 
-def load_tex_file(file_name: str) -> LatexFile:
+def load_tex_file(file_name: str, exclude_directories=()) -> LatexFile:
     r"""Load a LaTeX file and its associated resources recursively.
 
     Expands all \input{} commands in the main file, and collects all .tex, .bib, and image files
@@ -143,6 +143,7 @@ def load_tex_file(file_name: str) -> LatexFile:
 
     Args:
         file_name (str): Path to the main LaTeX file.
+        exclude_directories: Output directories to omit from resource discovery.
 
     Returns:
         LatexFile: A named tuple containing the expanded content and dictionaries of found files.
@@ -173,6 +174,7 @@ def load_tex_file(file_name: str) -> LatexFile:
     #folder_path = os.path.dirname(file_name)
     file_name = os.path.realpath(os.path.abspath(os.path.expanduser(file_name)))
     absolute_folder = os.path.dirname(file_name)
+    excluded = {os.path.normcase(os.path.realpath(path)) for path in exclude_directories}
 
     # Get all image files, .bib files, and .tex files in the folder (recursively)
     image_extensions = IMAGE_EXTENSIONS
@@ -188,6 +190,12 @@ def load_tex_file(file_name: str) -> LatexFile:
     if os.path.exists(absolute_folder):
         # Walk through all subdirectories recursively
         for root, dirs, files in os.walk(absolute_folder):
+            # Previous Sphinx output is not part of the original TeX project.
+            dirs[:] = [name for name in dirs
+                       if os.path.normcase(os.path.realpath(os.path.join(root, name))) not in excluded
+                       and not (os.path.isfile(os.path.join(root, name, "source", "conf.py"))
+                                and (os.path.isfile(os.path.join(root, name, "make.bat"))
+                                     or os.path.isfile(os.path.join(root, name, "Makefile"))))]
             dirs.sort(key=str.casefold)
             files.sort(key=str.casefold)
             for file in files:

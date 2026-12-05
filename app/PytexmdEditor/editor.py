@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import io
 import json
 import mimetypes
@@ -20,13 +22,14 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qs, unquote, urlparse
 
 from pytexmd.sphinx_doc import make_html
+from .blocks import structured_metadata, update_structured
 
 _DIRECTIVE_RE = re.compile(
     r"^(?P<indent>[ \t]*)(?P<fence>:{3,}|`{3,})"
     r"\{(?P<name>[^}]+)\}(?:\s+(?P<title>.*))?$"
 )
 _HEADING_RE = re.compile(r"^(?P<marks>#{1,6})\s+(?P<text>.*)$")
-_PLAIN_FENCE_RE = re.compile(r"^(?P<fence>`{3,}|~{3,})(?!\{)")
+_PLAIN_FENCE_RE = re.compile(r"^(?P<fence>`{3,}|~{3,})(?![`~{])")
 _NON_PARAGRAPH_RE = re.compile(r"^(?:[-*+]\s|\d+[.)]\s|>|\||<|\s{4})")
 _LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)")
 _TARGET_RE = re.compile(r"^\([^)]+\)=$")
@@ -68,7 +71,23 @@ def _directive_ranges(lines: list[str]) -> tuple[list[dict], set[int]]:
     stack: list[dict] = []
     ranges: list[dict] = []
     structural_lines: set[int] = set()
+    literal = None
     for index, line in enumerate(lines):
+        if literal is not None:
+            if re.fullmatch(re.escape(literal[0]) + "{" + str(len(literal)) + r",}\s*", line.strip()):
+                literal = None
+            continue
+        if stack and stack[-1]["name"] in {"code", "code-block"}:
+            if line.strip() == stack[-1]["fence"]:
+                frame = stack.pop()
+                frame["end"] = index
+                ranges.append(frame)
+                structural_lines.add(index)
+            continue
+        plain = _PLAIN_FENCE_RE.match(line)
+        if plain and not (stack and line.strip() == stack[-1]["fence"]):
+            literal = plain.group("fence")
+            continue
         match = _DIRECTIVE_RE.match(line)
         if match:
             frame = {
@@ -310,6 +329,9 @@ def parse_editable_blocks(markdown: str) -> list[EditableBlock]:
             plain_fence = (match.group("fence"), index)
         elif plain_fence is not None and line.startswith(plain_fence[0]):
             protected.update(range(plain_fence[1], index + 1))
+            value = "\n".join(lines[plain_fence[1]:index + 1])
+            blocks.append(EditableBlock("code", plain_fence[1], index + 1, value,
+                                        metadata=structured_metadata("code", value)))
             plain_fence = None
     if plain_fence is not None:
         protected.update(range(plain_fence[1], len(lines)))
@@ -322,6 +344,13 @@ def parse_editable_blocks(markdown: str) -> list[EditableBlock]:
         end = item["end"]
         if name not in _ADMONITION_DIRECTIVES:
             protected.update(range(start + 1, end))
+        kind = {"image": "image", "figure": "figure", "code": "code", "code-block": "code", "list-table": "table"}.get(name)
+        if name == "container" and re.search(r"\bpytexmd-(?:sub)?figure\b", item["title"]):
+            kind = "figure"
+        if kind:
+            value = "\n".join(lines[start:end + 1])
+            blocks.append(EditableBlock(kind, start, end + 1, value,
+                                        metadata=structured_metadata(kind, value)))
         if name in _ADMONITION_DIRECTIVES:
             blocks.append(
                 EditableBlock(
@@ -370,7 +399,7 @@ def parse_editable_blocks(markdown: str) -> list[EditableBlock]:
                         content_start,
                         end,
                         "\n".join(content).strip(),
-                        metadata={"indent": indent},
+                        metadata={"indent": indent, "block_span": [start, end + 1]},
                     )
                 )
             else:
@@ -407,6 +436,27 @@ def parse_editable_blocks(markdown: str) -> list[EditableBlock]:
     while index < len(lines):
         if index in structural or index in protected or not lines[index].strip():
             index += 1
+            continue
+        footnote = re.match(r"^\[\^([^]]+)\]:", lines[index])
+        if footnote:
+            start = index
+            index += 1
+            while index < len(lines) and (lines[index].startswith("    ") or
+                    (not lines[index].strip() and index + 1 < len(lines) and lines[index + 1].startswith("    "))):
+                index += 1
+            value = "\n".join(lines[start:index])
+            blocks.append(EditableBlock("footnote", start, index, value, metadata=structured_metadata("footnote", value)))
+            continue
+        if lines[index].lstrip().startswith("<table"):
+            start = index
+            depth = 0
+            while index < len(lines):
+                depth += len(re.findall(r"<table\b", lines[index])) - len(re.findall(r"</table>", lines[index]))
+                index += 1
+                if depth <= 0:
+                    break
+            value = "\n".join(lines[start:index])
+            blocks.append(EditableBlock("table", start, index, value, metadata=structured_metadata("table", value)))
             continue
         heading = _HEADING_RE.match(lines[index])
         if heading:
@@ -500,6 +550,7 @@ def parse_editable_blocks(markdown: str) -> list[EditableBlock]:
         ]
         parent = min(parents, key=lambda item: item.end - item.start, default=None)
         metadata = dict(block.metadata or {})
+        metadata["span"] = [block.start, block.end]
         parent_index = parent.index if parent is not None else None
         sibling_key = (block.kind, parent_index)
         sibling_index = sibling_counts.get(sibling_key, 0)
@@ -557,7 +608,10 @@ def apply_visual_changes(markdown: str, changes: list[dict]) -> str:
             )
         selected_blocks.append(block)
         value = str(change.get("value", "")).strip()
-        if block.kind == "admonition" and (
+        if block.kind in {"image", "figure", "code", "table", "footnote"} and "fields" in change:
+            value = update_structured(block.kind, block.value, dict(change["fields"]))
+            new_lines = value.splitlines()
+        elif block.kind == "admonition" and (
             "admonition_title" in change or "admonition_color" in change
         ):
             value = _update_admonition(
@@ -961,7 +1015,8 @@ class SphinxProject:
                     "metadata": block.metadata,
                 }
             )
-        return {"path": relative, "markdown": markdown, "elements": elements}
+        return {"path": relative, "markdown": markdown, "elements": elements,
+                "revision": hashlib.sha256(markdown.encode("utf-8")).hexdigest()}
 
     def read_page(self, relative: str) -> dict:
         path = self._source_path(relative)
@@ -985,6 +1040,31 @@ class SphinxProject:
         temporary.write_text(markdown, encoding="utf-8")
         temporary.replace(path)
 
+    def preview_source(self, relative: str, markdown: str, changes: list[dict]) -> dict:
+        """Compose an in-memory draft without writing source or build files."""
+        self._source_path(relative)
+        return self._page_payload(relative, apply_visual_changes(markdown, changes))
+
+    def import_image(self, filename: str, encoded: str) -> dict:
+        name = Path(filename.replace("\\", "/")).name
+        suffix = Path(name).suffix.lower()
+        if suffix not in {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}:
+            raise ValueError("Choose a PNG, JPEG, GIF, WebP, or SVG image.")
+        if len(encoded) > 28_000_000:
+            raise ValueError("Images must be smaller than 20 MB.")
+        content = base64.b64decode(encoded, validate=True)
+        if len(content) > 20_000_000:
+            raise ValueError("Images must be smaller than 20 MB.")
+        safe = re.sub(r"[^A-Za-z0-9_.-]", "_", Path(name).stem) or "image"
+        relative = "_editor_assets/" + hashlib.sha256(content).hexdigest()[:12] + "-" + safe + suffix
+        path = (self.source / relative).resolve()
+        if self.source not in path.parents:
+            raise ValueError("Invalid image path.")
+        with self._lock:
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(content)
+        return {"path": "/" + relative}
+
     def save_source(self, relative: str, markdown: str, rebuild: bool = True) -> str:
         with self._lock:
             self._write(relative, markdown)
@@ -1007,6 +1087,9 @@ class SphinxProject:
                 seen.add(relative)
                 path = self._source_path(relative)
                 markdown = path.read_text(encoding="utf-8")
+                expected = page.get("base_revision")
+                if expected and hashlib.sha256(markdown.encode("utf-8")).hexdigest() != expected:
+                    raise ValueError(f"{relative} changed outside this editor. Reload the page before saving to avoid overwriting external changes.")
                 updated = apply_visual_changes(markdown, list(page["changes"]))
                 updates.append((relative, updated))
             for relative, markdown in updates:
@@ -1152,6 +1235,13 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 return
             elif self.path == "/api/build":
                 log = self.server.project.build()
+            elif self.path == "/api/source-preview":
+                self._json(self.server.project.preview_source(
+                    str(body["path"]), str(body["markdown"]), list(body.get("changes", []))))
+                return
+            elif self.path == "/api/assets/image":
+                self._json(self.server.project.import_image(str(body["filename"]), str(body["data"])))
+                return
             elif self.path == "/api/build/delete":
                 log = self.server.project.delete_build()
             elif self.path == "/api/pages/create":

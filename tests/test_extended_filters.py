@@ -10,10 +10,45 @@ from sphinx.util.docutils import docutils_namespace
 from pytexmd.filter import core, string_to_tree
 from pytexmd.filter.assets import copy_graphics
 from pytexmd.filter.file_maker import split_document_to_files
-from pytexmd.filter.extended import ConversionWarning
+from pytexmd.filter.extended import ConversionWarning, protect_literals
+from pytexmd.file_loader import load_tex_file
 
 
 class ExtendedFilterTests(unittest.TestCase):
+    def test_citation_notes_with_nested_latex_are_valid_bibtex_targets(self):
+        from sphinxcontrib.bibtex.citation_target import parse_citation_targets
+        output = self.convert(r"\cite[Chap.~I, \S\,3, n$^\text{o}$\,3]{GroPTTEN}").to_string()
+        import re
+        target = re.search(r"\{cite:p\}`([^`]+)`", output).group(1)
+        parsed = list(parse_citation_targets(target))
+        self.assertEqual(parsed[0].key, "GroPTTEN")
+        self.assertEqual(parsed[0].post, "Chap. I, § 3, n^o 3")
+
+    def test_loader_excludes_current_and_previous_generated_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            main = root / "main.tex"
+            main.write_text(r"\begin{document}Hello\end{document}", encoding="utf-8")
+            previous = root / "previous"
+            (previous / "source").mkdir(parents=True)
+            (previous / "source" / "conf.py").write_text("", encoding="utf-8")
+            (previous / "Makefile").write_text("", encoding="utf-8")
+            (previous / "source" / "generated.bib").write_text("", encoding="utf-8")
+            current = root / "current"
+            current.mkdir()
+            (current / "generated.tex").write_text("", encoding="utf-8")
+            result = load_tex_file(str(main), exclude_directories=(current,))
+            self.assertEqual(set(result.tex_files), {"main"})
+            self.assertEqual(result.bib_files, {})
+
+    def test_tikz_setup_accepts_unbraced_and_starred_macro_names(self):
+        for definition in (r"\newcommand\para{\par\textbf{A}}",
+                           r"\newcommand*\para[1][A]{\textbf{#1}}",
+                           r"\newcommand*{\para}[1]{\textbf{#1}}"):
+            with self.subTest(definition=definition):
+                _, literals = protect_literals(definition + r"\begin{tikzpicture}\node {A};\end{tikzpicture}")
+                self.assertIn(definition, next(iter(literals.values())))
+
     def setUp(self):
         core.USED_LABELS.clear()
         core.LABEL_TO_LABEL_TYPE.clear()
@@ -201,6 +236,7 @@ A & B \\\end{longtable}
 \begin{tabular}{lc}\multicolumn{2}{c}{\textbf{Heading}}\\A & $x$\\\end{tabular}
 \begin{center}Centered\end{center}
 \citep[see][p. 2]{one,two} \citet{one}
+\cite[Chap.~I, \S\,3, n$^\text{o}$\,3]{one}
 """
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
