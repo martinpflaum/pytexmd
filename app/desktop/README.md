@@ -94,50 +94,12 @@ On Windows, the actual desktop window can also be tested through WebView2's
 temporary debugging endpoint:
 
 ```sh
-node app/desktop/scripts/smoke_windows.mjs app/desktop/src-tauri/target/release/pytexmd-desktop.exe
+npm --prefix app/desktop run desktop:smoke
 ```
 
 Run this command from the repository root after building. It uses a temporary
 project/settings directory, checks native IPC and editor/preview loading, and
 closes the test application. Debugging is enabled only for that test process.
-
-## Chat assistants and review
-
-Open **Tools & settings → Chatbot connection** and enter your provider's public
-OAuth client ID, device authorization and token endpoints, scopes, full chat
-completions endpoint, and model/deployment name. The provider must support the
-OAuth device authorization grant (RFC 8628) and the standard chat-completions
-request/response format. Save the connection, choose **Sign in with OAuth**, open
-the displayed HTTPS sign-in page in your system browser, and enter the code.
-No client secret is embedded in the application. Access/refresh tokens remain in
-the Python process's memory and are cleared on sign-out or application exit;
-public connection settings persist locally. Sign-out disconnects this application;
-use your provider's account settings if you also want to revoke authorization.
-
-For an Entra-backed Azure OpenAI deployment, register a public client with device
-flow enabled, grant the relevant API permissions and Azure resource role, and use
-your tenant's `/oauth2/v2.0/devicecode` and `/oauth2/v2.0/token` endpoints. The chat
-endpoint can be `https://YOUR-RESOURCE.openai.azure.com/openai/v1/chat/completions`.
-Use the scopes required by your resource, for example
-`https://ai.azure.com/.default offline_access`, and your deployment name as model.
-See [Microsoft's device flow documentation](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code)
-and [Entra authentication for Azure OpenAI](https://learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/managed-identity?view=foundry-classic).
-No default client registration or paid model account is included.
-
-In the editor, choose **Assistant**. Send transmits the active page's current
-draft and that page's recent conversation to the configured endpoint. Requests
-have no file-system or command-execution tools. Each proposed replacement has a
-before/after preview and independent **Accept change** and **Decline** buttons.
-Acceptance stages an unsaved change with the editor's undo/redo support; **Save**
-writes it with the existing backup behavior. Declining never changes the page.
-If the page changes while a proposal is pending, acceptance is blocked and a
-fresh proposal is required. Rebuild refreshes the rendered document after accepted
-source changes. Chat history is session-only and isolated by page.
-
-OAuth lifecycle and proposal validation are tested with a mocked provider, and
-the packaged WebView2 test exercises preview, decline, accept, undo, and stale
-proposal rejection. Live provider sign-in requires your own registered client
-and model entitlement and is not exercised by the offline test suite.
 
 ## Desktop internals
 

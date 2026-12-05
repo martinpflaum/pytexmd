@@ -649,12 +649,11 @@ function editsOverlap(first, second) {
   );
 }
 
-async function stageVisualChange(change, expectedMarkdown) {
+async function stageVisualChange(change) {
   const pagePath = state.page?.path;
   if (!pagePath) return false;
   const apply = async () => {
     const before = state.drafts.get(pagePath) || await request(`/api/page?path=${encodeURIComponent(pagePath)}`);
-    if (expectedMarkdown !== undefined && before.markdown !== expectedMarkdown) throw new Error("The page changed while applying the proposal. Request a fresh proposal.");
     if (!state.originals.has(pagePath)) state.originals.set(pagePath, before);
     const after = await post("/api/source-preview", { path: pagePath, markdown: before.markdown, changes: [change] });
     if (after.markdown === before.markdown) return true;

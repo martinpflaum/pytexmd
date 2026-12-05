@@ -12,7 +12,6 @@
     <div class="brand"><span class="brand-mark">P</span><div><strong>PytexmdEditor</strong><small>Sphinx project workspace</small></div></div>
     <div id="projectPath" class="project-path"></div>
     <div class="toolbar">
-      <button id="assistantButton" class="button ghost" aria-controls="assistantPanel" aria-expanded="false">Assistant</button>
       <button id="undoButton" class="button ghost" disabled title="Undo (Ctrl+Z)">Undo</button>
       <button id="redoButton" class="button ghost" disabled title="Redo (Ctrl+Y or Ctrl+Shift+Z)">Redo</button>
       <button id="saveButton" class="button primary">Save</button>
@@ -116,15 +115,7 @@
     <button type="button" class="danger" data-page-action="delete">Delete</button>
   </div>
   <div id="toast" class="toast"></div>
-  <aside id="assistantPanel" class="assistant-panel hidden" aria-label="Chat assistant">
-    <header><div><strong>Writing assistant</strong><small id="assistantProvider">Connect a provider in Tools & settings</small></div><button id="closeAssistant" type="button" class="mini-button" aria-label="Close assistant">Close</button></header>
-    <p class="assistant-context">Only the active page and this page's conversation are sent when you press Send. Proposed changes need your approval and go into your unsaved draft.</p>
-    <button id="assistantSettings" type="button" class="mini-button">Connection settings</button>
-    <div id="assistantConversation" class="assistant-conversation" aria-live="polite"></div>
-    <form id="assistantChatForm"><label for="assistantPrompt">Ask about or edit this page</label><textarea id="assistantPrompt" rows="3" maxlength="10000" required placeholder="Improve the explanation while preserving the equations…"></textarea><div><span id="assistantChatStatus" role="status"></span><button id="assistantSend" class="button primary" type="submit">Send</button></div></form>
-  </aside>
   <dialog id="confirmDialog" class="dialog"><form method="dialog"><strong>Confirm action</strong><p id="confirmMessage"></p><div class="dialog-actions"><button class="button" value="cancel" autofocus>Cancel</button><button class="button primary" value="confirm">Confirm</button></div></form></dialog>
   <script src="/assets/editor.js"></script>
-  <script src="/assets/assistant.js"></script>
 </body>
 </html>

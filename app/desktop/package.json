@@ -10,7 +10,8 @@
     "tauri": "tauri",
     "desktop:dev": "tauri dev --config src-tauri/tauri.dev.conf.json",
     "desktop:build": "tauri build",
-    "backend:bundle": "node scripts/bundle-backend.mjs"
+    "backend:bundle": "node scripts/bundle-backend.mjs",
+    "desktop:smoke": "node scripts/smoke_windows.mjs src-tauri/target/release/pytexmd-desktop.exe"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0",

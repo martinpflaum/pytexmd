@@ -21,7 +21,6 @@ from urllib.parse import urlsplit
 
 from app.PytexmdConverter.file_detection import detect_project_files
 from app.PytexmdEditor.editor import EditorRequestHandler, EditorServer, SphinxProject
-from .assistant import Assistant
 
 
 def worker_command():
@@ -131,25 +130,10 @@ class DesktopHandler(EditorRequestHandler):
 
     def do_GET(self):
         if self._authorize():
-            if urlsplit(self.path).path == "/api/assistant/status":
-                self._json(self.server.assistant.status())
-                return
             super().do_GET()
 
     def do_POST(self):
         if self._authorize():
-            if urlsplit(self.path).path == "/api/assistant/propose":
-                try:
-                    if not 0 < int(self.headers.get("Content-Length", 0)) <= 1_000_000:
-                        raise ValueError("Chat request is too large.")
-                    body = self._body()
-                    # Restrict context to an existing project page; no disk writes.
-                    self.server.project.read_page(body["path"])
-                    result = self.server.assistant.propose(body.get("prompt"), body["path"], body.get("markdown"), body.get("history"))
-                    self._json(result)
-                except (ValueError, KeyError, TypeError) as error:
-                    self._json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
-                return
             super().do_POST()
 
     def _json(self, value, status=HTTPStatus.OK):
@@ -191,11 +175,10 @@ class DesktopService:
         try:
             loaded = json.loads((self.data_dir / "settings.json").read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
-                self.settings.update(loaded)
+                self.settings.update({key: loaded[key] for key in self.settings if key in loaded})
         except (OSError, ValueError):
             pass
         self.base_path = os.environ.get("PATH", "")
-        self.assistant = Assistant(self.settings.get("assistant", {}))
         self.apply_tool_path()
 
     def apply_tool_path(self):
@@ -220,7 +203,6 @@ class DesktopService:
         project = DesktopProject(path, self.worker)
         server = EditorServer(("127.0.0.1", 0), project)
         server.session_prefix = "/session/" + secrets.token_urlsafe(32)
-        server.assistant = self.assistant
         server.RequestHandlerClass = DesktopHandler
         old = self.server
         self.server = server
@@ -236,21 +218,6 @@ class DesktopService:
                 "built": (project.html / "index.html").is_file()}
 
     def dispatch(self, method, params):
-        if method == "assistant_status":
-            return {**self.assistant.status(), "config": self.assistant.config}
-        if method == "assistant_configure":
-            result = self.assistant.configure(params)
-            self.settings["assistant"] = self.assistant.config
-            self.save_settings()
-            return result
-        if method == "assistant_login":
-            return self.assistant.start()
-        if method == "assistant_poll":
-            return self.assistant.poll(params["flow"])
-        if method == "assistant_open_login":
-            return self.assistant.open_login(params["flow"])
-        if method == "assistant_logout":
-            return self.assistant.logout()
         if method == "info":
             return self.info()
         if method == "detect":
@@ -290,7 +257,6 @@ class DesktopService:
         raise ValueError(f"Unknown desktop method: {method}")
 
     def close(self):
-        self.assistant.logout()
         self.worker.cancel()
         if self.server is not None:
             self.server.shutdown()

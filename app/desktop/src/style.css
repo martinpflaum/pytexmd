@@ -2,4 +2,3 @@
 
 /* Keep desktop chrome compact so the editor gets the available height. */
 .appbar{height:64px;padding:0 24px;gap:28px}.brand{font-size:19px}.mark{width:32px;height:36px;font-size:25px}.editor-view{height:calc(100vh - 97px)}.project-strip{height:29px;min-height:29px;padding:0 18px;background:#eef2f6;color:#66758a}.project-strip span{user-select:text}footer{height:33px}
-.chat-login-actions{display:flex;gap:10px}#assistantUserCode{display:inline-block;font-size:24px;letter-spacing:3px;padding:12px;background:#edf5f1;border-radius:8px}#assistantLoginUrl{overflow-wrap:anywhere;font-size:12px}#assistantSettings button[type=submit]{margin-top:18px}
