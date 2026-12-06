@@ -36,11 +36,12 @@ pytexmd = "pytexmd.cli:main"
 pytexmd-html = "app.PytexmdConverter.cli:main"
 pytexmd-gui = "app.PytexmdConverter.gui:main"
 pytexmd-editor = "app.PytexmdEditor.editor:main"
+pytexmd-hub = "pytexmd.hub_cli:main"
 
 [tool.setuptools.packages.find]
 include = ["pytexmd*", "app*"]
 exclude = ["app.desktop", "app.desktop.*"]
 
 [tool.setuptools.package-data]
-pytexmd = ["templates/*.txt"]
+pytexmd = ["templates/*.txt", "templates/*.html", "templates/*.css", "templates/*.js"]
 "app.PytexmdEditor" = ["editor_assets/*"]

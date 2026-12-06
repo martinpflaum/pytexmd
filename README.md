@@ -90,6 +90,49 @@ entry point is `output/site/build/html/index.html`. TikZ diagrams are rendered
 through `sphinxcontrib-tikz` when a supported TeX installation and converter are
 available.
 
+### Combine Sphinx projects into one website
+
+`pytexmd-hub` imports existing Sphinx HTML builds into a standalone static
+website with a documentation-style landing page, coordinated light and dark
+themes, and a persistent link back to the hub on every book page. The hub's
+**Theme** button cycles through automatic, light, and dark modes and shares its
+preference with Furo's book theme toggle. It accepts Sphinx project roots,
+`build/html` directories, or a directory containing several projects:
+
+```bash
+pytexmd-hub path/to/sites --output path/to/website --config path/to/hub.json
+```
+
+The original projects are not changed. Their built HTML and assets are copied
+to `website/books/<project>/`, so the output directory can be deployed directly
+to any static web host. Metadata is read from literal `project` and `author`
+assignments in `source/conf.py` without executing the configuration. An optional
+JSON configuration supplies the hub title, tagline, footer, source link, and
+per-project subject, description, author, URL slug, order, and PDF:
+
+```json
+{
+  "title": "Libri Mathematicae",
+  "tagline": "Free mathematics books, typeset from LaTeX.",
+  "projects": {
+    "CRingProject": {
+      "subject": "Commutative algebra",
+      "description": "A collaborative textbook on commutative algebra.",
+      "pdf": "../CRingProject/CRingProject.pdf",
+      "order": 1
+    }
+  }
+}
+```
+
+Project keys are the Sphinx project directory names. Relative PDF paths are
+resolved from the JSON file. Missing PDFs produce a warning and are omitted.
+For safety, the output must be empty or a previously generated hub. Preview it
+locally with `python -m http.server --directory path/to/website`.
+
+Use `--hub-url` and `--hub-title` with `pytexmd-html` when generating an
+individual Sphinx site that should link to an existing hub instead.
+
 Inkscape PDF+LaTeX figures referenced with `\import{directory}{figure.pdf_tex}`
 or `\input{figure.pdf_tex}` are not compiled by default. A warning and a visible
 placeholder are produced, with a clearly marked companion SVG or PDF if available;
