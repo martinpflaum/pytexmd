@@ -196,7 +196,9 @@ class Itemize(Element):
         """
         
         pre,content,post = begin_end_split(string,"\\begin{itemize}","\\end{itemize}")
-        
+        if first_char_brace(content, "["):
+            _, content = split_on_first_brace(content, "[", "]")
+
         elem_out = Itemize(content,parent)
         elem_out.expand([ItemizeItem])
 

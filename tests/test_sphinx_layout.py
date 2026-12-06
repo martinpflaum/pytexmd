@@ -3,6 +3,7 @@ import unittest
 import ast
 from html.parser import HTMLParser
 from pathlib import Path
+from unittest.mock import patch
 
 from sphinx.cmd.build import build_main
 
@@ -29,6 +30,25 @@ class _DivBalanceParser(HTMLParser):
 
 
 class SphinxLayoutTests(unittest.TestCase):
+    def test_raster_tikz_uses_resolution_as_pixel_density(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            create_config_file(str(root), "TikZ", "Author", "1.0")
+            source = root / "source"
+            (source / "references.bib").write_text("", encoding="utf-8")
+            (source / "index.md").write_text(
+                "# Page\n\n```{tikz}\n:xscale: 50\n\n\\draw (0,0)--(1,1);\n```\n",
+                encoding="utf-8",
+            )
+            with (source / "conf.py").open("a", encoding="utf-8") as config:
+                config.write("\ntikz_proc_suite = 'GhostScript'\n")
+            with patch("sphinxcontrib.tikz.render_tikz", return_value="_images/tikz-test.png"), \
+                 patch("shutil.which", return_value="executable"):
+                self.assertEqual(build_main(["-b", "html", str(source), str(root / "build")]), 0)
+            html = (root / "build" / "index.html").read_text(encoding="utf-8")
+            self.assertIn('width="50%"', html)
+            self.assertIn('srcset="_images/tikz-test.png 4.166666666666667x"', html)
+
     def test_config_uses_supplied_mathjax_macros(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

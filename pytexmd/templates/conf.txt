@@ -178,6 +178,19 @@ def _pytexmd_html_visit_tikz(translator, node):
     if any('src="None"' in fragment for fragment in rendered):
         del translator.body[body_start:]
         opened = False
+    elif config.tikz_proc_suite != 'pdf2svg' and config.tikz_resolution:
+        # PNG pixel dimensions reflect the rasterization DPI, not CSS pixels.
+        density = config.tikz_resolution / 96
+        for index in range(body_start, len(translator.body)):
+            fragment = translator.body[index]
+            if '<img ' in fragment and ' src="' in fragment:
+                import re
+                translator.body[index] = re.sub(
+                    r'src="([^"]+)"',
+                    lambda match: match.group(0) + ' srcset="' + match.group(1)
+                    + ' ' + str(density) + 'x"',
+                    fragment, count=1,
+                )
     if not opened:
         # Keep the document useful when TeX or the configured converter is
         # unavailable. The original extension otherwise emits no content and

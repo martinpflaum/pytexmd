@@ -134,6 +134,24 @@ A & B \\\end{longtable}
         self.assertIn("(tab:long_0)=", output)
         self.assertNotIn(r"\endhead", output)
 
+    def test_simple_tables_preserve_explicit_width(self):
+        for environment, width, expected in (
+            ("tabularx", r"\textwidth", "100%"),
+            ("tabular*", r".5\linewidth", "50%"),
+            ("tabularx", "8cm", "8cm"),
+        ):
+            with self.subTest(environment=environment, width=width):
+                source = (rf"\begin{{{environment}}}{{{width}}}{{ll}}"
+                          r"First & Second \\ Third & Fourth"
+                          rf"\end{{{environment}}}")
+                output = self.convert(source).to_string()
+                self.assertIn(f'<table class="pytexmd-table" style="width: {expected}">', output)
+                for cell in ("First", "Second", "Third", "Fourth"):
+                    self.assertIn(cell, output)
+
+        output = self.convert(r"\begin{tabular}{ll}A & B\end{tabular}").to_string()
+        self.assertIn("{list-table}", output)
+
     def test_tikz_libraries_styles_options_and_tikzcd(self):
         output = self.convert(r"""
 \begin{figure}

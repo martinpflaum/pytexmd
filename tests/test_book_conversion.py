@@ -160,6 +160,48 @@ See \ref{thm:one} and \eqref{eq:last}.
             self.assertIn("[1.1.2](#thm:one_0)", output)
             self.assertIn("[(1.1.2)](#eq:last_0)", output)
 
+    def test_book_class_without_chapter_still_uses_chapter_counters(self):
+        source = r"""\documentclass{book}
+\newtheorem{thm}{Theorem}[section]
+\begin{document}\section{First}
+\begin{thm}\label{t}Statement.\end{thm}
+\begin{equation}x=1\label{e}\end{equation}
+See \ref{t} and \eqref{e}.\end{document}"""
+        output = string_to_tree(source, latex_numbering=True).to_string()
+        self.assertIn("0.1 First", output)
+        self.assertIn("Theorem 0.1.1", output)
+        self.assertIn(r"x=1\tag{0.1}", output)
+        self.assertIn("[(0.1)](#e_0)", output)
+
+    def test_empty_theorem_advances_shared_counter_and_resets(self):
+        source = r"""\newtheorem{thm}{Theorem}[section]
+\newtheorem{definition}[thm]{Definition}
+\begin{document}\section{First}
+\begin{thm}\end{thm}
+\begin{definition}\label{d}A definition.\end{definition}
+\section{Second}\begin{thm}\label{t}A theorem.\end{thm}
+\ref{d}, \ref{t}.\end{document}"""
+        output = string_to_tree(source, latex_numbering=True).to_string()
+        self.assertIn("Theorem 1.1", output)
+        self.assertIn("Definition 1.2", output)
+        self.assertIn("Theorem 2.1", output)
+        self.assertIn("[1.2](#d_0)", output)
+        self.assertIn("[2.1](#t_0)", output)
+
+    def test_equation_tags_suppression_and_section_resets(self):
+        source = r"""\numberwithin{equation}{section}
+\begin{document}\section{First}
+\begin{align}a&=1\label{a}\\ b&=2\tag{X}\label{b}\\
+ c&=3\notag\\ d&=4\label{d}\end{align}
+\section{Second}\begin{equation}e=5\label{e}\end{equation}
+\eqref{a}, \eqref{b}, \eqref{d}, \eqref{e}.\end{document}"""
+        output = string_to_tree(source, latex_numbering=True).to_string()
+        for expected in (r"a&=1\tag{1.1}", r"b&=2\tag{X}",
+                         r"d&=4\tag{1.2}", r"e=5\tag{2.1}",
+                         "[(1.1)](#a_0)", "[(X)](#b_0)",
+                         "[(1.2)](#d_0)", "[(2.1)](#e_0)"):
+            self.assertIn(expected, output)
+
     def test_display_with_row_spacing_does_not_swallow_following_content(self):
         document = string_to_tree(r"""\begin{document}
 \[\begin{array}{r}x\\[1mm]y\end{array}\]

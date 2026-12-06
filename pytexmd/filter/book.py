@@ -194,10 +194,16 @@ class BookCounters:
 
     def __init__(self, preamble, document, theorems):
         self.values = defaultdict(int)
-        self.values["secnumdepth"] = 2 if any(
-            isinstance(node, core.SectionLike) and node.command_name.startswith(r"\chapter")
-            for node in document.all_childs()
-        ) else 3
+        document_class = re.search(r"\\documentclass(?:\s*\[[^]]*\])?\s*\{([^{}]+)\}", preamble)
+        class_name = document_class[1].strip() if document_class else ""
+        if class_name in {"book", "report", "article"}:
+            has_chapters = class_name != "article"
+        else:
+            has_chapters = any(
+                isinstance(node, core.SectionLike) and node.command_name.startswith(r"\chapter")
+                for node in document.all_childs()
+            )
+        self.values["secnumdepth"] = 2 if has_chapters else 3
         self.within = {
             "subsection": "section", "subsubsection": "subsection",
             "paragraph": "subsubsection", "subparagraph": "paragraph",

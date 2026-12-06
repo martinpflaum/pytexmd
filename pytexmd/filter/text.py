@@ -545,9 +545,6 @@ class TheoremSearcher(Searcher):
         pre,content,post = begin_end_split(input,"\\begin{"+self.theorem_env_name+"}","\\end{"+self.theorem_env_name+"}")
         #strip only " "
         content = content.strip()
-        if content == "":
-            return pre,Undefined("",parent),post
-        
         out = TheoremElement(parent,self.display_name,self.theorem_env_name,self.enum_parent_class)
         out.counter = self.counter
         out.children = []

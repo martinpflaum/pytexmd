@@ -173,8 +173,9 @@ class Table(core.Element):
 
     def to_string(self):
         # Ordinary tables retain the portable list-table representation.
-        advanced = any(span != 1 or rows != 1 or align != "left" or width
-                       for row in self.rows for _, span, rows, align, width in row)
+        advanced = bool(css_length(self.width)) or any(
+            span != 1 or rows != 1 or align != "left" or width
+            for row in self.rows for _, span, rows, align, width in row)
         prefix = self.prefix.to_string() if self.prefix else ""
         if not advanced:
             rows = []
