@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import html
 import json
+import math
 import os
 import re
 import shutil
@@ -13,6 +14,9 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Mapping
+from urllib.parse import unquote, urlsplit, urlunsplit
+
+from .oklch import DEFAULT_CHROMA, create_dark_variant
 
 _TEMPLATE_DIR = Path(__file__).parent / "templates"
 _OUTPUT_MARKER = ".pytexmd-hub.json"
@@ -31,6 +35,34 @@ class SphinxProject:
     description: str = ""
     pdf: Path | None = None
     order: int = 1000
+
+
+@dataclass(frozen=True)
+class _DarkDiagramOptions:
+    chroma: float
+    default_mode: str
+
+
+def _dark_diagram_options(config: Mapping[str, object]) -> _DarkDiagramOptions | None:
+    raw = config.get("dark_diagrams", {})
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, Mapping):
+        raise ValueError("dark_diagrams must be a JSON object")
+    if not bool(raw.get("enabled", False)):
+        return None
+    try:
+        chroma = float(raw.get("chroma", DEFAULT_CHROMA))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("dark_diagrams.chroma must be a number") from exc
+    if not math.isfinite(chroma) or chroma < 0:
+        raise ValueError("dark_diagrams.chroma must be finite and non-negative")
+    default_mode = str(raw.get("default_mode", "dark")).lower()
+    if default_mode == "original":
+        default_mode = "light"
+    if default_mode not in {"dark", "light"}:
+        raise ValueError("dark_diagrams.default_mode must be 'dark' or 'light'")
+    return _DarkDiagramOptions(chroma=chroma, default_mode=default_mode)
 
 
 def _slugify(value: str) -> str:
@@ -173,6 +205,7 @@ def _inject_book_chrome(
     book_title: str,
     source_url: str = "",
     source_label: str = "Sources",
+    dark_diagrams_default: str | None = None,
 ) -> str:
     """Add a hub bar to a built Sphinx page, replacing a Furo announcement."""
     # Current PyTeXmd/Furo builds may already have an announcement pointing at
@@ -205,9 +238,13 @@ def _inject_book_chrome(
             f'<a class="pytexmd-hub-source" href="{html.escape(source_url, quote=True)}">'
             f'{html.escape(source_label)}</a>'
         )
+    dark_diagrams_attribute = ""
+    if dark_diagrams_default is not None:
+        dark_diagrams_attribute = f' data-dark-diagrams="{dark_diagrams_default}"'
     navigation = (
-        '<nav class="pytexmd-hub-nav" aria-label="Library navigation">'
-        '<div class="pytexmd-hub-inner">'
+        '<nav class="pytexmd-hub-nav" aria-label="Library navigation"'
+        + dark_diagrams_attribute
+        + '><div class="pytexmd-hub-inner">'
         '<label class="pytexmd-hub-menu" for="__navigation" aria-label="Toggle book navigation">'
         '<span class="icon"><svg><use href="#svg-menu"></use></svg></span></label>'
         f'<a class="pytexmd-hub-home" href="{escaped_hub_href}">{html.escape(hub_title)}</a>'
@@ -219,7 +256,7 @@ def _inject_book_chrome(
         + toc_control
         + '<button class="pytexmd-hub-theme-toggle" type="button" data-book-theme-toggle '
         'aria-label="Change color theme">Theme: <span data-theme-label>Auto</span></button>'
-        '</div></nav>'
+        + '</div></nav>'
     )
     head = re.search(r"</head\s*>", source, flags=re.IGNORECASE)
     if head:
@@ -230,6 +267,165 @@ def _inject_book_chrome(
     return source
 
 
+_IMG_TAG_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE | re.DOTALL)
+_HTML_ATTRIBUTE_RE = re.compile(
+    r"""([^\s=/>]+)(?:\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'=<>`]+)))?"""
+)
+
+
+def _img_attributes(tag: str) -> dict[str, str]:
+    attributes: dict[str, str] = {}
+    for match in _HTML_ATTRIBUTE_RE.finditer(tag[4:-1]):
+        value = next((group for group in match.groups()[1:] if group is not None), "")
+        attributes[match.group(1).lower()] = value
+    return attributes
+
+
+def _append_img_attributes(tag: str, attributes: Mapping[str, str]) -> str:
+    insertion = "".join(
+        f' {name}="{html.escape(value, quote=True)}"' for name, value in attributes.items()
+    )
+    end = tag.rfind(">")
+    before = tag[:end]
+    stripped = before.rstrip()
+    if stripped.endswith("/"):
+        slash = before.rfind("/")
+        return before[:slash] + insertion + " " + before[slash:].lstrip() + ">"
+    return before + insertion + ">"
+
+
+def _dark_variant_url(
+    value: str,
+    *,
+    page: Path,
+    book: Path,
+    output: Path,
+    chroma: float,
+    cache: dict[Path, bool],
+) -> str | None:
+    original_url = html.unescape(value.strip())
+    try:
+        parsed = urlsplit(original_url)
+    except ValueError:
+        return None
+    if parsed.scheme or parsed.netloc or not parsed.path:
+        return None
+    suffix = Path(parsed.path).suffix.lower()
+    if suffix not in {".png", ".svg"} or parsed.path.lower().endswith(".dark" + suffix):
+        return None
+    try:
+        if parsed.path.startswith("/"):
+            source = output / unquote(parsed.path).lstrip("/")
+        else:
+            source = page.parent / unquote(parsed.path)
+        source = source.resolve()
+        source.relative_to(book.resolve())
+    except (OSError, ValueError):
+        return None
+    destination = source.with_name(source.stem + ".dark" + suffix)
+    if destination not in cache:
+        cache[destination] = create_dark_variant(source, destination, chroma=chroma)
+        if not cache[destination]:
+            print(f"warning: could not create dark diagram variant for {source}", file=sys.stderr)
+    if not cache[destination]:
+        return None
+    extension_at = parsed.path.rfind(".")
+    dark_path = parsed.path[:extension_at] + ".dark" + suffix
+    return urlunsplit(("", "", dark_path, parsed.query, parsed.fragment))
+
+
+def _dark_srcset(
+    value: str,
+    *,
+    page: Path,
+    book: Path,
+    output: Path,
+    chroma: float,
+    cache: dict[Path, bool],
+) -> tuple[str, bool]:
+    candidates = []
+    saw_candidate = False
+    complete = True
+    for candidate in value.split(","):
+        match = re.fullmatch(r"(\s*)(\S+)(.*)", candidate, flags=re.DOTALL)
+        if match is None:
+            candidates.append(candidate)
+            continue
+        leading, url, descriptor = match.groups()
+        saw_candidate = True
+        dark_url = _dark_variant_url(
+            url,
+            page=page,
+            book=book,
+            output=output,
+            chroma=chroma,
+            cache=cache,
+        )
+        if dark_url is None:
+            complete = False
+        else:
+            url = dark_url
+        candidates.append(leading + url + descriptor)
+    # Mixing original and dark candidates would make it impossible for CSS to
+    # know whether the browser selected an image that still needs a backing.
+    return ",".join(candidates), saw_candidate and complete
+
+
+def _annotate_dark_diagrams(
+    source: str,
+    *,
+    page: Path,
+    book: Path,
+    output: Path,
+    chroma: float,
+    cache: dict[Path, bool],
+) -> str:
+    def annotate(match: re.Match[str]) -> str:
+        tag = match.group(0)
+        attributes = _img_attributes(tag)
+        original_src = attributes.get("src", "")
+        if html.unescape(attributes.get("alt", "")) != "Figure made with TikZ" and "/tikz-" not in html.unescape(original_src):
+            return tag
+        dark_src = None
+        if original_src:
+            dark_src = _dark_variant_url(
+                original_src,
+                page=page,
+                book=book,
+                output=output,
+                chroma=chroma,
+                cache=cache,
+            )
+        original_srcset = attributes.get("srcset")
+        dark_srcset = None
+        srcset_changed = False
+        if original_srcset is not None:
+            dark_srcset, srcset_changed = _dark_srcset(
+                original_srcset,
+                page=page,
+                book=book,
+                output=output,
+                chroma=chroma,
+                cache=cache,
+            )
+        if dark_src is None and not srcset_changed:
+            return tag
+
+        annotations: dict[str, str] = {}
+        if original_src:
+            annotations["data-light-src"] = html.unescape(original_src)
+        if dark_src is not None:
+            annotations["data-dark-src"] = dark_src
+        if original_srcset is not None:
+            annotations["data-light-srcset"] = html.unescape(original_srcset)
+            # An empty dark srcset deliberately removes a srcset that could not
+            # be converted in full so a successful data-dark-src can display.
+            annotations["data-dark-srcset"] = dark_srcset if srcset_changed else ""
+        return _append_img_attributes(tag, annotations)
+
+    return _IMG_TAG_RE.sub(annotate, source)
+
+
 def _copy_book(
     project: SphinxProject,
     destination: Path,
@@ -237,16 +433,27 @@ def _copy_book(
     hub_title: str,
     source_url: str = "",
     source_label: str = "Sources",
+    dark_diagrams: _DarkDiagramOptions | None = None,
 ) -> None:
     shutil.copytree(project.html_dir, destination)
     css_path = output / "_static" / "hub-book.css"
     script_path = output / "_static" / "hub-book.js"
+    variant_cache: dict[Path, bool] = {}
     for page in destination.rglob("*.html"):
         try:
             source = page.read_text(encoding="utf-8")
         except (OSError, UnicodeError) as exc:
             print(f"warning: could not add hub navigation to {page}: {exc}", file=sys.stderr)
             continue
+        if dark_diagrams is not None:
+            source = _annotate_dark_diagrams(
+                source,
+                page=page,
+                book=destination,
+                output=output,
+                chroma=dark_diagrams.chroma,
+                cache=variant_cache,
+            )
         updated = _inject_book_chrome(
             source,
             hub_href=_relative_url(output / "index.html", page.parent),
@@ -256,6 +463,7 @@ def _copy_book(
             book_title=project.title,
             source_url=source_url,
             source_label=source_label,
+            dark_diagrams_default=dark_diagrams.default_mode if dark_diagrams is not None else None,
         )
         page.write_text(updated, encoding="utf-8")
 
@@ -314,6 +522,7 @@ def generate_hub(
     footer = str(config.get("footer", "Generated from existing Sphinx projects with PyTeXmd."))
     source_url = str(config.get("source_url", ""))
     source_label = str(config.get("source_label", "Sources"))
+    dark_diagrams = _dark_diagram_options(config)
 
     output = Path(output_dir).expanduser().resolve()
     _prepare_output(output)
@@ -334,6 +543,7 @@ def generate_hub(
             title,
             source_url=source_url,
             source_label=source_label,
+            dark_diagrams=dark_diagrams,
         )
         pdf_href = None
         if project.pdf is not None:

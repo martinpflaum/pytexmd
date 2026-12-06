@@ -161,6 +161,12 @@ class HubTests(unittest.TestCase):
         self.assertEqual(css.count("background: #f4f7fa;"), 2)
         self.assertNotIn("filter: invert", css)
 
+    def test_pager_is_previous_then_next(self):
+        templates = Path(__file__).parents[1] / "pytexmd" / "templates"
+        css = (templates / "hub-book.css").read_text(encoding="utf-8")
+        self.assertIn(".related-pages a.prev-page { order: 0;", css)
+        self.assertIn(".related-pages a.next-page { order: 1;", css)
+
     def test_book_header_typography_matches_hub(self):
         templates = Path(__file__).parents[1] / "pytexmd" / "templates"
         hub = (templates / "hub.css").read_text(encoding="utf-8")

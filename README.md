@@ -114,6 +114,11 @@ per-project subject, description, author, URL slug, order, and PDF:
 {
   "title": "Libri Mathematicae",
   "tagline": "Free mathematics books, typeset from LaTeX.",
+  "dark_diagrams": {
+    "enabled": true,
+    "chroma": 1.35,
+    "default_mode": "dark"
+  },
   "projects": {
     "CRingProject": {
       "subject": "Commutative algebra",
@@ -127,6 +132,31 @@ per-project subject, description, author, URL slug, order, and PDF:
 
 Project keys are the Sphinx project directory names. Relative PDF paths are
 resolved from the JSON file. Missing PDFs produce a warning and are omitted.
+
+`dark_diagrams` is optional and disabled by default. When enabled, the hub
+creates `NAME.dark.png` or `NAME.dark.svg` beside copied TikZ PNG/SVG images
+(images whose alt text is `Figure made with TikZ` or whose source path contains
+`/tikz-`). Originals remain unchanged. The transform converts sRGB to OKLCH,
+inverts lightness, preserves hue, multiplies chroma by `chroma` (default
+`1.35`), and preserves alpha; colors outside the sRGB gamut are clipped. With
+`default_mode: "dark"` (the default), dark variants are selected automatically
+whenever the effective theme is dark, with no separate button or stored
+preference. Light mode always uses originals. For backward compatibility,
+`default_mode: "light"` (or its alias `original`) keeps originals even in dark
+mode. Unsupported or failed conversions retain their light images.
+
+The book navigation bar starts visible, hides while scrolling down beyond the
+top 80 pixels, and returns when scrolling up, approaching the top, or receiving
+keyboard focus. Its transition is disabled when reduced motion is preferred.
+
+The dependency-free PNG reader supports non-interlaced, non-animated grayscale,
+grayscale-alpha, RGB, RGBA, and palette PNGs at their standard bit depths. SVG
+hex, `rgb()`/`rgba()`, and CSS named colors in presentation attributes and
+styles are supported. Interlaced/animated PNGs, other image formats, external
+image URLs, and unrecognized SVG color functions are left unchanged. The
+runtime swaps `<img>` `src`/`srcset` values; linked `<picture><source>` elements
+are not independently transformed.
+
 For safety, the output must be empty or a previously generated hub. Preview it
 locally with `python -m http.server --directory path/to/website`.
 

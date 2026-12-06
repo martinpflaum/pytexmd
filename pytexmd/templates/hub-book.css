@@ -124,7 +124,12 @@ body[data-theme="dark"] {
   border-bottom: 1px solid var(--hub-line);
   backdrop-filter: blur(20px) saturate(135%);
   -webkit-backdrop-filter: blur(20px) saturate(135%);
+  transform: translateY(0);
+  transition: transform 180ms ease;
   font: var(--pytexmd-nav-font-size)/var(--pytexmd-nav-line-height) system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.pytexmd-hub-nav[data-nav-hidden="true"] {
+  transform: translateY(calc(-100% - 1px));
 }
 .pytexmd-hub-inner {
   max-width: 75rem;
@@ -327,9 +332,9 @@ code.literal { border-radius: 5px; }
 
 /* Transparent TeX diagrams are usually drawn in black. Give them a quiet
    light backing in dark mode instead of inverting colored illustrations. */
-body[data-theme="dark"] .content img[alt="Figure made with TikZ"],
-body[data-theme="dark"] .content img[src*="/tikz-"],
-body[data-theme="dark"] .content img[src*=".svg"]:not(.only-dark) {
+body[data-theme="dark"] .content img[alt="Figure made with TikZ"]:not([data-dark-diagram-active]),
+body[data-theme="dark"] .content img[src*="/tikz-"]:not([data-dark-diagram-active]),
+body[data-theme="dark"] .content img[src*=".svg"]:not(.only-dark):not([data-dark-diagram-active]) {
   box-sizing: border-box;
   padding: .5rem .65rem;
   border: 1px solid #d4dee7;
@@ -337,9 +342,9 @@ body[data-theme="dark"] .content img[src*=".svg"]:not(.only-dark) {
   background: #f4f7fa;
 }
 @media (prefers-color-scheme: dark) {
-  body:not([data-theme="light"]) .content img[alt="Figure made with TikZ"],
-  body:not([data-theme="light"]) .content img[src*="/tikz-"],
-  body:not([data-theme="light"]) .content img[src*=".svg"]:not(.only-dark) {
+  body:not([data-theme="light"]) .content img[alt="Figure made with TikZ"]:not([data-dark-diagram-active]),
+  body:not([data-theme="light"]) .content img[src*="/tikz-"]:not([data-dark-diagram-active]),
+  body:not([data-theme="light"]) .content img[src*=".svg"]:not(.only-dark):not([data-dark-diagram-active]) {
     box-sizing: border-box;
     padding: .5rem .65rem;
     border: 1px solid #d4dee7;
@@ -374,8 +379,8 @@ body[data-theme="dark"] .content img[src*=".svg"]:not(.only-dark) {
   text-decoration: none;
   transition: border-color .15s, background-color .15s;
 }
-.related-pages a.prev-page { float: none; clear: none; text-align: left; }
-.related-pages a.next-page { float: none; clear: none; margin-left: auto; text-align: right; }
+.related-pages a.prev-page { order: 0; float: none; clear: none; text-align: left; }
+.related-pages a.next-page { order: 1; float: none; clear: none; margin-left: auto; text-align: right; }
 .related-pages a.next-page:hover,
 .related-pages a.prev-page:hover {
   border-color: var(--hub-accent-bright);
@@ -422,6 +427,10 @@ body[data-theme="dark"] .content img[src*=".svg"]:not(.only-dark) {
   .related-pages a.next-page,
   .related-pages a.prev-page { width: 100%; max-width: 100%; }
   .content h1 { font-size: 1.65rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pytexmd-hub-nav { transition: none; }
 }
 
 @media print {
