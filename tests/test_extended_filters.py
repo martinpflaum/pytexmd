@@ -65,6 +65,61 @@ class ExtendedFilterTests(unittest.TestCase):
     def convert(self, content, preamble=""):
         return string_to_tree(preamble + r"\begin{document}" + content + r"\end{document}")
 
+    def test_simple_def_expands_nested_macros_and_preserves_control_boundaries(self):
+        from pytexmd.filter.preprocessor import do_commands
+        source = (r"\newcommand{\diff}[1]{\,d#1}"
+                  r"\def\dx{\diff{x}}\def\real{\mathbb{R}}"
+                  r" $\dx \real{}$ ")
+        output = do_commands(source)
+        self.assertIn(r"\,dx", output)
+        self.assertIn(r"\mathbb{R}", output)
+        self.assertNotIn(r"\def\dx", output)
+
+    def test_parameterized_def_is_not_interpreted_as_zero_argument(self):
+        from pytexmd.filter.preprocessor import do_commands
+        source = r"\def\pair#1#2{#1+#2} \pair{a}{b}"
+        self.assertEqual(do_commands(source), source)
+
+    def test_conditional_def_is_not_expanded(self):
+        from pytexmd.filter.preprocessor import do_commands
+        source = r"\def\finish{\ifhmode A\else B\fi} \finish"
+        self.assertEqual(do_commands(source), source)
+
+    def test_mathjax_supports_math_wrappers_from_expanded_macros(self):
+        from pytexmd.config import DEFAULT_MATHJAX_MACROS
+        self.assertEqual(DEFAULT_MATHJAX_MACROS["ensuremath"], ["{#1}", 1])
+        self.assertEqual(DEFAULT_MATHJAX_MACROS["xspace"], "")
+
+    def test_text_ensuremath_and_xspace_after_macro_expansion(self):
+        preamble = (r"\def\symbol{\ensuremath{\widehat{\theta}}\xspace}"
+                    r"\def\abbr{\textsc{cdf}\xspace}")
+        output = self.convert(
+            r"The \symbol is here; \symbol, too. \abbr of X; \abbr. "
+            r"\ensuremath\varphi and $\ensuremath{x}+\xspace y$.", preamble
+        ).to_string()
+        self.assertIn(r"$\widehat{\theta}$ is here", output)
+        self.assertIn(r"$\widehat{\theta}$, too", output)
+        self.assertIn('small-caps">cdf</span> of X', output)
+        self.assertIn('small-caps">cdf</span>.', output)
+        self.assertIn(r"$\varphi$ and $\ensuremath{x}+\xspace y$", output)
+
+    def test_ensuremath_in_text_preserves_nested_math_and_literals(self):
+        output = self.convert(
+            r"\ensuremath{\frac{1}{\ensuremath{x+1}}} "
+            r"\verb|\ensuremath{x} \xspace|"
+        ).to_string()
+        self.assertIn(r"$\frac{1}{\ensuremath{x+1}}$", output)
+        self.assertIn(r"`\ensuremath{x} \xspace`", output)
+
+    def test_print_column_commands_are_removed_only_from_text(self):
+        output = self.convert(r"A\columnbreak[2] B \raggedright C $\columnbreak$").to_string()
+        self.assertIn(r"A B  C $\columnbreak$", output)
+
+    def test_empty_ensuremath_does_not_create_display_delimiters(self):
+        output = self.convert(r"before\ensuremath{} after").to_string()
+        self.assertIn("before after", output)
+        self.assertNotIn("$$", output)
+
     def test_code_is_preserved_before_every_transformation(self):
         content = r"""\begin{lstlisting}[language=Python]
 print("{% $x$ <tag> \\section{fake}")
@@ -123,6 +178,18 @@ Mark\footnotemark[9] here.\footnotetext[9]{Separate \emph{note}.}
                          "<sub>down</sub>", "color: red", "background-color: yellow",
                          "> A **quote**", "{container} pytexmd-center", "{container} pytexmd-flushright"):
             self.assertIn(expected, output)
+
+    def test_boxed_content_and_presentation_commands(self):
+        output = self.convert(r"""\fbox{A \textbf{bold} word} and \fbox{$x$}.
+\begin{tabular}{ll}Box & \fbox{?} \\\end{tabular}
+\fontsize{7pt}{9pt}\selectfont Small \tiny text. \vfill \LaTeXe.
+""").to_string()
+        self.assertIn('<span style="border: 1px solid; padding: 0.1em">A **bold** word</span>', output)
+        self.assertIn('>$x$</span>', output)
+        self.assertIn('>?</span>', output)
+        self.assertIn('LaTeX2e', output)
+        for command in (r'\fbox', r'\fontsize', r'\tiny', r'\vfill', r'\LaTeXe'):
+            self.assertNotIn(command, output)
 
     def test_tables_spans_widths_and_longtable(self):
         output = self.convert(r"""

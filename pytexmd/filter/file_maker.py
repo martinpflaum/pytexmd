@@ -85,7 +85,7 @@ def string_to_tree(string: str, *, latex_numbering: bool = False, mathjax_macros
     content_filters += enumitem.get_all_filters() + figures.get_all_filters()
     content_filters += [text.Emph, text.Textbf, text.Textit, text.EqRef]
     content_filters += extended.get_all_filters() + equations.get_all_filters()
-    content_filters.extend((book.BookCommandSearcher(), book.ProseSymbolSearcher()))
+    content_filters.extend((book.LegacyFontGroupSearcher(), book.BookCommandSearcher(), book.ProseSymbolSearcher()))
     content_filters += [extended.DiagramMathSearcher(literals),
                         figures.FloatLabelSearcher(), extended.LiteralSearcher(literals)]
     content_filters.append(extended.OrphanEnvironmentEndSearcher(

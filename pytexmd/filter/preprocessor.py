@@ -9,7 +9,7 @@ from ..config import DEFAULT_MATHJAX_MACROS
 
 
 _CONTROL_SEQUENCE = re.compile(r"\\(?:[A-Za-z@]+|[^\n])")
-_MACRO_DECLARATION = re.compile(r"\\(newcommand|renewcommand|providecommand|DeclareMathOperator)\*?(?![A-Za-z])")
+_MACRO_DECLARATION = re.compile(r"\\(newcommand|renewcommand|providecommand|DeclareMathOperator|def)\*?(?![A-Za-z])")
 _ENV_DECLARATION = re.compile(r"\\(?:newenvironment|renewenvironment)\*?(?![A-Za-z])")
 _PARAMETER = re.compile(r"#([1-9])")
 _CONVERTER_COMMANDS = {r"\para", r"\tightlist"}
@@ -224,10 +224,12 @@ def do_commands(string: str, mathjax_macros=None) -> str:
             if control:
                 name, rest = control[0], rest[control.end():]
             else:
+                if match[1] == "def":
+                    raise ValueError("unsupported def")
                 name, rest = argument(rest)
-            count, rest = optional(rest)
+            count, rest = (None, rest) if match[1] == "def" else optional(rest)
             default = None
-            if rest.lstrip().startswith("["):
+            if match[1] != "def" and rest.lstrip().startswith("["):
                 default, rest = optional(rest)
             body, rest = argument(rest)
             count = int(count or 0)
@@ -235,7 +237,14 @@ def do_commands(string: str, mathjax_macros=None) -> str:
             output.append(match[0])
             cursor = match.end()
             continue
-        if match[1] == "renewcommand" and (
+        if match[1] == "def" and (
+            name in (r"\labelenumi", r"\labelenumii", r"\labelenumiii", r"\labelenumiv")
+            or re.search(r"\\(?:if[a-zA-Z]*|else|fi)\b", body)
+        ):
+            output.append(string[match.start():len(string) - len(rest)])
+            cursor = len(string) - len(rest)
+            continue
+        if match[1] in ("renewcommand", "def") and (
             name in _STRUCTURAL_REDEFINITIONS or name.startswith(r"\the") and name != r"\theta"
         ):
             output.append(string[match.start():len(string) - len(rest)])

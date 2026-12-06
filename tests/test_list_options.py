@@ -10,6 +10,15 @@ from pytexmd.filter import string_to_tree
 
 
 class ListOptionsTests(unittest.TestCase):
+    def test_preprocessor_preserves_list_label_definitions(self):
+        from pytexmd.filter.preprocessor import do_commands
+
+        for counter in ("enumi", "enumii", "enumiii", "enumiv"):
+            with self.subTest(counter=counter):
+                definition = rf"\def\label{counter}{{\alph{{{counter}}}.}}"
+                self.assertEqual(do_commands(definition), definition)
+        self.assertEqual(do_commands(r"\def\example{value}\example"), "value")
+
     def test_list_options_are_not_content(self):
         source = r"""\begin{document}
 \begin{itemize} [leftmargin=*,label={[$\bullet$]}]

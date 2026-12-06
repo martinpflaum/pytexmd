@@ -159,7 +159,7 @@ def lookup_label(org, owner=None):
     return raw_label_func(org, index - 1) if index else None
 
 
-def ref_call(org: str, *, owner=None) -> str:
+def ref_call(org: str, *, owner=None, equation_parentheses=True) -> str:
     label = lookup_label(org, owner)
     if label is None:
         document = owner.search_class(Document) if owner is not None else None
@@ -172,6 +172,8 @@ def ref_call(org: str, *, owner=None) -> str:
         print(f"WARNING: unresolved LaTeX reference: {org}")
         return f"[unresolved: {org}]"
     labels = labels_for(owner)
+    if labels.types[label] == LabelType.EQ and not equation_parentheses and labels.names[label]:
+        return f"[{labels.names[label]}](#{label})"
     return LABEL_TYPE_TO_STR_FUNCS[labels.types[label]](label, labels.names[label])
         
 from typing import List, Optional, Tuple, Union, Callable,NamedTuple

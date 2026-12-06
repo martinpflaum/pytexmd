@@ -11,6 +11,20 @@ from pytexmd.filter.file_maker import split_document_to_files, string_to_tree
 
 
 class BookConversionTests(unittest.TestCase):
+    def test_equation_ref_and_eqref_have_distinct_parentheses(self):
+        source = r"""\newtheorem{lemma}[subsection]{Lemma}
+\numberwithin{equation}{subsection}
+\begin{document}\section{Categories}
+See (\ref{equation-compose}) and \eqref{equation-compose}.
+\begin{lemma}\label{lemma-first}Statement.\end{lemma}
+\begin{equation}\label{equation-compose}x=1\end{equation}
+\begin{lemma}\label{lemma-next}Next.\end{lemma}
+\ref{lemma-first}, \ref{lemma-next}.\end{document}"""
+        output = string_to_tree(source, latex_numbering=True).to_string()
+        self.assertIn("([1.1.1](#equation-compose_0))", output)
+        self.assertIn("[(1.1.1)](#equation-compose_0)", output)
+        self.assertIn("[1.1](#lemma-first_0), [1.2](#lemma-next_0)", output)
+
     def test_multicols_heading_and_content_are_linearized_before_splitting(self):
         source = r"""\begin{document}\section{First}Text.
 \begin{multicols}{2}[\section{Other chapters}][1cm]

@@ -262,6 +262,52 @@ def begin_end_split(string:str, begin_name:str, end_name:str, save_split:bool = 
         raise ValueError("begin_name must be a string")
     if not isinstance(end_name,str):
         raise ValueError("end_name must be a string")
+    if (type(string) is str and type(begin_name) is str and type(end_name) is str
+            and type(save_split) is bool and begin_name and end_name):
+        delimiters = get_all_allchars_no_abc()
+        begin_command = save_split and re.fullmatch(r"\\[A-Za-z@]+\*?", begin_name)
+        end_command = save_split and re.fullmatch(r"\\[A-Za-z@]+\*?", end_name)
+
+        def find(token, start, command):
+            pos = string.find(token, start)
+            while command and pos != -1:
+                end = pos + len(token)
+                if end == len(string) or string[end] in delimiters:
+                    break
+                pos = string.find(token, pos + 1)
+            return pos
+
+        first = find(begin_name, 0, begin_command)
+        pre = string if first == -1 else string[:first]
+        cursor = len(string) if first == -1 else first + len(begin_name)
+        posbegin = find(begin_name, cursor, begin_command)
+        posend = find(end_name, cursor, end_command)
+        begin_num = 1
+        parts = []
+        while True:
+            if posbegin != -1 and posbegin < posend:
+                parts.append(string[cursor:posbegin + len(begin_name)])
+                cursor = posbegin + len(begin_name)
+                begin_num += 1
+            else:
+                begin_num -= 1
+                if posend == -1:
+                    parts.append(string[cursor:])
+                    if begin_num == 0:
+                        return pre, "".join(parts), ""
+                    parts.append(end_name)
+                    cursor = len(string)
+                else:
+                    parts.append(string[cursor:posend])
+                    cursor = posend + len(end_name)
+                    if begin_num == 0:
+                        return pre, "".join(parts), string[cursor:]
+                    parts.append(end_name)
+            if posbegin != -1 and posbegin < cursor:
+                posbegin = find(begin_name, cursor, begin_command)
+            if posend != -1 and posend < cursor:
+                posend = find(end_name, cursor, end_command)
+
     pre,xanda = split_on_next(string,begin_name,save_split)
     begin_num = 1
     middle = ""

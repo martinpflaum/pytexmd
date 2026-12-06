@@ -3,6 +3,8 @@ __all__ = ["set_latex_replacements"]
 LATEX_REPLACEMENTS = []
 
 DEFAULT_MATHJAX_MACROS = {
+    "ensuremath": ["{#1}", 1],
+    "xspace": "",
     "ltortoise": r"\unicode{x3014}",
     "rtortoise": r"\unicode{x3015}",
     "ltsbrak": r"\mathopen{\ltortoise\mspace{1mu}}",

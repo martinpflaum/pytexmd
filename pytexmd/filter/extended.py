@@ -537,7 +537,9 @@ class Reference(core.Element):
                 number, url = external
                 text = "(" + html.escape(number) + ")"
                 return f"[{text}](<{url}>)" if url else text
-        return ", ".join(core.ref_call(label.strip(), owner=self) for label in self.labels)
+        return ", ".join(core.ref_call(label.strip(), owner=self,
+                                       equation_parentheses=self.kind == "eqref")
+                         for label in self.labels)
 
 
 class Citation(core.RawText):
@@ -580,9 +582,10 @@ class Citation(core.RawText):
 class CommandSearcher(core.Searcher):
     names = ("href", "url", "hyperref", "autoref", "nameref", "cref", "Cref", "ref",
              "footnote", "footnotemark", "footnotetext", "marginnote", "textsl", "underline", "textsc",
-             "textsuperscript", "textsubscript", "textcolor", "colorbox", "color",
+             "textsuperscript", "textsubscript", "textcolor", "colorbox", "color", "fbox",
              "citep", "citet", "citeasnoun", "parencite", "textcite", "cite", "citeauthor", "citeyear", "subfloat", "subfigure",
-             "usetikzlibrary", "tikzset", "pgfplotsset", "forestset", "graphicspath")
+             "usetikzlibrary", "tikzset", "pgfplotsset", "forestset", "graphicspath",
+             "ensuremath", "xspace", "columnbreak", "raggedright")
     pattern = re.compile(r"\\(" + "|".join(sorted(names, key=len, reverse=True)) + r")\*?(?![A-Za-z])")
     math_pattern = re.compile(
         r"(?s)(?<!\\)\$\$.*?(?<!\\)\$\$|(?<!\\)\$[^$]*?(?<!\\)\$"
@@ -611,6 +614,36 @@ class CommandSearcher(core.Searcher):
         name, rest = match.group(1), string[match.end():]
         document = parent.search_class(core.Document)
         pre = string[:match.start()]
+        if name == "ensuremath":
+            from .equations import InlineLatex, apply_latex_protection
+            stripped = rest.lstrip()
+            try:
+                if stripped.startswith("{"):
+                    content, rest = argument(rest)
+                else:
+                    token = re.match(r"\\(?:[A-Za-z@]+|[^\n])|[^\s{}]", stripped)
+                    if not token:
+                        raise ValueError("Missing math argument")
+                    content, rest = token[0], stripped[token.end():]
+            except ValueError:
+                report(document, r"\ensuremath", "Missing or unclosed math argument")
+                return pre, core.RawText(match[0], parent), rest
+            if not content.strip():
+                return pre, core.RawText("", parent), rest
+            return pre, apply_latex_protection(InlineLatex(content, parent)), rest
+        if name == "xspace":
+            # xspace inserts a word boundary, but not before punctuation or
+            # whitespace already present in the source.
+            space = " " if rest and (rest[0].isalnum() or rest[0] == "\\") else ""
+            return pre, core.RawText(space, parent), rest
+        if name == "columnbreak":
+            try:
+                _, rest = optional(rest)
+            except ValueError:
+                report(document, r"\columnbreak", "Unclosed column-break option")
+            return pre, core.RawText("", parent), rest
+        if name == "raggedright":
+            return pre, core.RawText("", parent), rest
         if name == "marginnote":
             _, rest = optional(rest)
             content, rest = argument(rest)
@@ -719,6 +752,7 @@ class CommandSearcher(core.Searcher):
                 value, rest = argument(rest)
             return pre, Wrapped(value, parent, f'<span style="{property_name}: {color}">', "</span>"), rest
         wrappers = {"textsl": ("<em>", "</em>"), "underline": ("<u>", "</u>"), "textsc": ('<span style="font-variant: small-caps">', "</span>"),
+                    "fbox": ('<span style="border: 1px solid; padding: 0.1em">', "</span>"),
                     "textsuperscript": ("<sup>", "</sup>"), "textsubscript": ("<sub>", "</sub>")}
         before, after = wrappers[name]
         return pre, Wrapped(value, parent, before, after), rest

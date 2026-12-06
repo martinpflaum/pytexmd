@@ -20,16 +20,16 @@ _LAYOUT = {
     "mathversion": 1, "setlength": 2, "addtolength": 2,
     "bibliography": 1, "bibliographystyle": 1, "nocite": 1,
     "index": 1, "printindex": 0, "tightlist": 0, "lixo": 1,
-    "fontfamily": 1, "sectionmark": 1,
+    "fontfamily": 1, "fontsize": 2, "sectionmark": 1, "vfill": 0,
 }
 _DECLARATIONS = {
     "scshape": "", "upshape": "", "normalfont": "", "rmfamily": "",
-    "small": "", "footnotesize": "", "normalsize": "", "large": "",
+    "tiny": "", "small": "", "footnotesize": "", "normalsize": "", "large": "",
     "Large": "", "LARGE": "", "huge": "", "Huge": "",
     "textcopyright": "©", "copyright": "©", "textregistered": "®",
     "ldots": "…", "dots": "…", "textbackslash": "\\",
     "sffamily": "", "sf": "", "ttfamily": "", "selectfont": "",
-    "TeX": "TeX", "LaTeX": "LaTeX", "S": "§", "P": "¶",
+    "TeX": "TeX", "LaTeX": "LaTeX", "LaTeXe": "LaTeX2e", "S": "§", "P": "¶",
     "quad": "\u2003", "qquad": "\u2003\u2003", "textemdash": "—", "textendash": "–",
     "newline": "\\\n",
     "par": "\n\n",
@@ -99,6 +99,44 @@ class ProseSymbolSearcher(core.Searcher):
         else:
             value = "“" if match["quote"] == "``" else "”"
         return source[:match.start()], core.RawText(value, parent), source[match.end():]
+
+
+class LegacyFontGroupSearcher(core.Searcher):
+    pattern = re.compile(r"(?<!\\)\{\s*\\(it|bf)(?![A-Za-z])")
+    switches = re.compile(
+        r"\\(?:it|bf|rm|sf|tt|sl|sc|em|normalfont|rmfamily|sffamily|ttfamily|"
+        r"itshape|upshape|slshape|scshape|bfseries|mdseries|fontfamily|fontseries|"
+        r"fontshape|selectfont|begin|end|begingroup|endgroup|par)(?![A-Za-z])"
+    )
+
+    def find(self, source):
+        blocked_until = 0
+        for match in self.pattern.finditer(source):
+            if match.start() < blocked_until:
+                continue
+            try:
+                content, rest = argument(source[match.start():])
+            except ValueError:
+                continue
+            body = content[match.end() - match.start() - 1:].lstrip()
+            if not self.switches.search(body) and not re.search(r"\n\s*\n", body):
+                return match, body, rest
+            blocked_until = len(source) - len(rest)
+        return None
+
+    def position(self, source):
+        found = self.find(source)
+        return found[0].start() if found else -1
+
+    def split_and_create(self, source, parent):
+        match, body, rest = self.find(source)
+        if parent.search_on_func(lambda node: isinstance(node, (text.Textbf, text.Textit, text.Emph))):
+            from .extended import report
+            report(parent.search_class(core.Document), "\\" + match[1],
+                   "Legacy font reset inside formatted text was not converted")
+            return source[:match.start()], core.RawText(source[match.start():len(source) - len(rest)], parent), rest
+        element = text.Textit if match[1] == "it" else text.Textbf
+        return source[:match.start()], element(body, parent), rest
 
 
 class BookCommandSearcher(core.Searcher):

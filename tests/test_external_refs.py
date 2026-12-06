@@ -18,12 +18,13 @@ def test_aux_numbers_urls_and_local_precedence():
             "\\newlabel{unsafe}{{\\evil}{5}{}{x}{}}\n", encoding="utf-8")
         source = (r"\externaldocument[x-]{other}[https://example.org/book.pdf]"
                   r"\begin{document}\section{Local}\label{x-sec}"
-                  r"\ref{x-sec}; \ref{x-old}; \eqref{x-eq}; "
+                  r"\ref{x-sec}; \ref{x-old}; \ref{x-eq}; \eqref{x-eq}; "
                   r"\hyperref[x-eq]{Equation}; \ref{x-unsafe}\end{document}")
         labels = load_external_labels(source, root / "main.tex")
         output = string_to_tree(source, latex_numbering=True, external_labels=labels).to_string()
         assert "[1](#x-sec_0)" in output
         assert "; 9;" in output
+        assert "[7](<https://example.org/book.pdf#equation.7>)" in output
         assert "[(7)](<https://example.org/book.pdf#equation.7>)" in output
         assert "[Equation](<https://example.org/book.pdf#equation.7>)" in output
         assert "[unresolved: x-unsafe]" in output
