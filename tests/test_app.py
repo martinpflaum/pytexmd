@@ -42,6 +42,7 @@ class HtmlApplicationTests(unittest.TestCase):
             version="2.0",
             mathjax_macros={"R": r"\mathbb{R}"},
             latex_numbering=False,
+            allow_pdf_tex_compile=False,
         )
         build.assert_called_once_with(str(output_folder.resolve()), raise_on_error=True)
 

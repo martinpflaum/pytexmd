@@ -40,10 +40,11 @@ IMAGE_EXTENSIONS = (
 )
 INPUT_PATTERN = r"\\input\{([^}]+)\}"
 _SOURCE_DIRECTIVES = regex.compile(
-    r"(?:\\begin\{(?P<literal>verbatim\*?|lstlisting|minted)\}.*?\\end\{(?P=literal)\}"
+    r"(?:\\begin\{(?P<literal>verbatim\*?|Verbatim\*?|lstlisting|minted)\}.*?\\end\{(?P=literal)\}"
     r"|\\verb\*?(?P<delimiter>[^\sA-Za-z]).*?(?P=delimiter)"
     r"|(?<!\\)(?:\\\\)*%[^\n]*"
     r"|(?<!\\)\\IfFileExists\s*(?P<test>(?&group))\s*(?P<yes>(?&group))\s*(?P<no>(?&group))"
+    r"|(?<!\\)\\import\s*\{(?P<import_dir>[^{}\n]*)\}\s*\{(?P<import_name>[^{}\n]+(?i:\.pdf_tex))\}"
     r"|(?<!\\)\\(?:input|include)\s*\{(?P<input>[^{}\n]+)\})"
     r"(?(DEFINE)(?P<group>\{(?:\\[{}%]|%[^\n]*|[^{}%\\]+|\\(?![{}%])|(?&group))*\}))",
     regex.DOTALL,
@@ -293,6 +294,19 @@ def load_tex_file(file_name: str, exclude_directories=()) -> LatexFile:
                     branch = match["yes"]
                 return expand_inputs(branch[1:-1], current_file, active)
             input_name = match["input"]
+            import_name = match["import_name"]
+            if import_name is not None or (input_name and input_name.strip().lower().endswith(".pdf_tex")):
+                if current_file == file_name:
+                    return match[0]
+                requested = (os.path.join(match["import_dir"], import_name)
+                             if import_name is not None else input_name.strip())
+                local = os.path.abspath(os.path.join(os.path.dirname(current_file), requested))
+                root_path = os.path.abspath(os.path.join(absolute_folder, requested))
+                resolved = local if os.path.isfile(local) or not os.path.isfile(root_path) else root_path
+                # Absolute paths retain provenance after the parent file is expanded.
+                if import_name is not None:
+                    return r"\import{" + os.path.dirname(resolved).replace("\\", "/") + "/}{" + os.path.basename(resolved) + "}"
+                return r"\input{" + resolved.replace("\\", "/") + "}"
             if input_name is None:
                 # Leave comments and code unchanged for the conversion filters.
                 return match[0]
@@ -340,4 +354,3 @@ def load_tex_file(file_name: str, exclude_directories=()) -> LatexFile:
 
     out = {"content": content, "tex_files": _tex_files, "bib_files": _bib_files, "image_files": _image_files, "all_files": all_files, "merged_bib_content": merged_bib_content}
     return LatexFile(**out)
-

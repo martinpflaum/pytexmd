@@ -312,7 +312,7 @@ def position_of(string:str, begin_name:str, save_split:bool = True)->int:
     if not begin_name and not save_split:
         raise ValueError("empty separator")
     position = string.find(begin_name)
-    if not save_split or not re.fullmatch(r"\\[A-Za-z@]+\*?", begin_name):
+    if not save_split or position == -1 or not re.fullmatch(r"\\[A-Za-z@]+\*?", begin_name):
         return position
     delimiters = get_all_allchars_no_abc()
     while position != -1:

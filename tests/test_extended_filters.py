@@ -49,6 +49,14 @@ class ExtendedFilterTests(unittest.TestCase):
                 _, literals = protect_literals(definition + r"\begin{tikzpicture}\node {\para};\end{tikzpicture}")
                 self.assertIn(definition, next(iter(literals.values())))
 
+    def test_tikz_renewcommand_setup_uses_real_newline(self):
+        source = (r"\renewcommand{\diagramlabel}{Label}"
+                  r"\begin{tikzpicture}\node {\diagramlabel};\end{tikzpicture}")
+        _, literals = protect_literals(source)
+        rendered = next(iter(literals.values()))
+        self.assertIn("\\providecommand{\\diagramlabel}{}\n"
+                      "\\renewcommand{\\diagramlabel}{Label}", rendered)
+
     def setUp(self):
         core.USED_LABELS.clear()
         core.LABEL_TO_LABEL_TYPE.clear()
@@ -152,6 +160,14 @@ A & B \\\end{longtable}
         output = self.convert(r"\begin{tabular}{ll}A & B\end{tabular}").to_string()
         self.assertIn("{list-table}", output)
 
+    def test_table_repetition_accepts_unbraced_counts(self):
+        from pytexmd.filter.tables import columns
+
+        expected = [("left", "")] + [("center", "")] * 6
+        for count in ("6", "{6}"):
+            with self.subTest(count=count):
+                self.assertEqual(columns(r"@{}l*" + count + r"{>{\begin{math}\displaystyle}c<{\end{math}}}@{}"), expected)
+
     def test_tikz_libraries_styles_options_and_tikzcd(self):
         output = self.convert(r"""
 \begin{figure}
@@ -166,6 +182,12 @@ A & B \\\end{longtable}
         self.assertIn(r"\begin{tikzcd}A \arrow[r] & B\end{tikzcd}", output)
         self.assertIn(r"\tikz[baseline]{\draw (0,0) -- (1,1);}", output)
         self.assertIn("First", output)
+
+    def test_tikzstyle_preamble_is_preserved_in_drawing(self):
+        output = string_to_tree(r"""\tikzstyle{vertex} = [draw, fill={red!15}, label={[above]hello}]
+\begin{document}\begin{tikzpicture}\node[vertex] {A};\end{tikzpicture}\end{document}""").to_string()
+        self.assertIn(r"\tikzstyle{vertex}=[draw, fill={red!15}, label={[above]hello}]", output)
+        self.assertIn(r"\node[vertex]", output)
 
     def test_diagrams_inside_display_math_and_literal_configuration(self):
         output = self.convert(r"""

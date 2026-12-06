@@ -20,6 +20,12 @@ The theorem's optional title, the equation's `\tag`, and the section title are p
 
 For an existing LaTeX book, use `pytexmd-html --latex-numbering` to carry common section, theorem, and equation counters into MyST before splitting it into pages. This mode handles shared theorem counters, `\numberwithin`, appendix prefixes, counter adjustments, and explicit equation tags; it does not run arbitrary TeX counter code. Pass the same option to the HTML CLI when running it as `python -m app.PytexmdConverter.cli`.
 
+## External References
+
+For `\externaldocument[prefix-]{chapter}`, PyTeXmd reads literal `\newlabel` numbers from `chapter.aux` alongside the input file when available. It does not execute TeX or infer numbers from source. An explicit HTTP(S) URL in `\externaldocument[prefix-]{chapter}[https://example.org/chapter.pdf]` is linked only when the auxiliary record also contains a hyperref anchor. Without a usable URL, the imported number is displayed as plain text. Local labels take precedence.
+
+Projects with a published identifier index can opt in to links using `--external-label-file` (UTF-8 CSV rows `identifier,full-label`, with `#` comments) and `--external-url-template` (HTTP(S), containing exactly one `{id}`). For example, the Stacks Project checkout provides `tags/tags`; pass `--external-label-file path/to/tags/tags --external-url-template 'https://stacks.math.columbia.edu/tag/{id}'`. These links display the identifier as `Tag ...` unless an auxiliary number is available. Duplicate labels and unsupported auxiliary records are not guessed. References without usable metadata remain unresolved.
+
 ## Documentation
 
 - **Full Documentation**: [pytexmd.readthedocs.io](https://pytexmd.readthedocs.io/en/latest/index.html)
@@ -83,6 +89,36 @@ The Markdown and Sphinx sources are written to `output/site/source`. The HTML
 entry point is `output/site/build/html/index.html`. TikZ diagrams are rendered
 through `sphinxcontrib-tikz` when a supported TeX installation and converter are
 available.
+
+Inkscape PDF+LaTeX figures referenced with `\import{directory}{figure.pdf_tex}`
+or `\input{figure.pdf_tex}` are not compiled by default. A warning and a visible
+placeholder are produced, with a clearly marked companion SVG or PDF if available;
+the companion may omit labels or layers. For trusted projects, opt in with
+`--allow-pdf-tex-compile` on either `pytexmd-html` or `python -m pytexmd.cli`,
+or pass `allow_pdf_tex_compile=True` to `process_file` or `generate_html`.
+The desktop interface does not expose this opt-in.
+
+When enabled, overlays are rendered to SVG using `pdflatex`, the
+`standalone`, `graphicx`, `xcolor`, `transparent`, and AMS packages, and
+Poppler's `pdftocairo`. They are compiled in a temporary directory with shell
+escape disabled. Paths are resolved relative to the file containing the command,
+falling back to the entry file's directory; an immediately
+preceding `\def\svgwidth{...}` sets the image width. Rendering failures produce
+a warning and a visible placeholder, with a clearly marked companion SVG or PDF
+if available. The companion may omit labels or layers. The isolated preamble
+does not include project-specific macros or packages.
+
+**Security:** Opted-in PDF+LaTeX compilation and HTML builds containing TikZ
+diagrams execute TeX. Only process trusted projects. `-no-shell-escape` and
+the temporary working directory are not a sandbox: TeX can read and write files
+accessible to the current user, and the subprocess inherits the environment.
+The Python API, CLI, and graphical interfaces do not provide isolation from
+untrusted input; use an external sandbox if isolation is required.
+
+Ordinary PDF graphics are also converted to SVG with `pdftocairo`, using the
+first page unless `\includegraphics[page=N]{...}` selects another. If conversion
+fails, PyTeXmd warns and keeps the PDF reference, which browsers may not display
+as an inline image.
 
 For the desktop interface, run:
 

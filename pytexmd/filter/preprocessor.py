@@ -66,6 +66,98 @@ def _expand_until_stable(source, expand, kind):
     warnings.warn(f"Stopped expanding recursive LaTeX {kind}", ConversionWarning, stacklevel=2)
     return source
 
+
+def expand_column_types(source):
+    """Expand simple column aliases in subsequent tabular specifications."""
+    pattern = re.compile(r"\\newcolumntype\b|\\begin\{(tabular\*?|tabularx|longtable)\}")
+    aliases = {}
+    output = []
+    cursor = 0
+
+    class ExpansionLimit(Exception):
+        pass
+
+    def expand_spec(spec, seen, depth, budget):
+        if depth > 32:
+            raise ExpansionLimit
+        result = []
+
+        def append(value):
+            budget[0] -= len(value)
+            if budget[0] < 0:
+                raise ExpansionLimit
+            result.append(value)
+
+        while spec:
+            budget[1] -= 1
+            if budget[1] < 0:
+                raise ExpansionLimit
+            char, spec = spec[0], spec[1:]
+            if char in "@!><pmb":
+                try:
+                    value, spec = argument(spec)
+                except ValueError:
+                    append(char + spec)
+                    break
+                append(char + "{" + value + "}")
+            elif char == "*":
+                try:
+                    number = re.match(r"\s*(\d+)", spec)
+                    if number:
+                        count, spec = number.group(1), spec[number.end():]
+                    else:
+                        count, spec = argument(spec)
+                    repeated, spec = argument(spec)
+                except ValueError:
+                    append(char + spec)
+                    break
+                append("*{" + count + "}{")
+                result.append(expand_spec(repeated, seen, depth + 1, budget))
+                append("}")
+            elif char in aliases and char not in seen:
+                result.append(expand_spec(aliases[char], seen | {char}, depth + 1, budget))
+            else:
+                append(char)
+        return "".join(result)
+
+    while match := pattern.search(source, cursor):
+        output.append(source[cursor:match.start()])
+        rest = source[match.end():]
+        try:
+            if not match.group(1):
+                name, tail = argument(rest)
+                if tail.lstrip().startswith("["):
+                    aliases.pop(name, None)
+                    output.append(match.group())
+                    cursor = match.end()
+                    continue
+                definition, tail = argument(tail)
+                if len(name) != 1 or not name.isalpha():
+                    raise ValueError("unsupported column type")
+                aliases[name] = definition
+            else:
+                _, tail = optional(rest)
+                if match.group(1) in ("tabular*", "tabularx"):
+                    _, tail = argument(tail)
+                _, tail = optional(tail)
+                spec_start = len(source) - len(tail)
+                spec, tail = argument(tail)
+                try:
+                    limit = max(len(spec) * 8, 262144)
+                    expanded = expand_spec(spec, frozenset(), 0, [limit, limit * 2])
+                except ExpansionLimit:
+                    warnings.warn("Stopped expanding LaTeX column types: expansion limit exceeded",
+                                  ConversionWarning, stacklevel=2)
+                    output.append(source[match.start():len(source) - len(tail)])
+                else:
+                    output.append(source[match.start():spec_start] + "{" + expanded + "}")
+            cursor = len(source) - len(tail)
+        except ValueError:
+            output.append(match.group())
+            cursor = match.end()
+    output.append(source[cursor:])
+    return "".join(output)
+
 def execute_on_pattern(string: str, arg_num: int, command_name: str, command_pattern: str) -> str:
     """
     Expands a LaTeX command pattern in the string.

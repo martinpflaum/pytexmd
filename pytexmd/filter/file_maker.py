@@ -45,7 +45,7 @@ SECTION_HIERARCHY = {
 }
 
 def string_to_tree(string: str, *, latex_numbering: bool = False, mathjax_macros=None,
-                   available_citation_keys=None) -> core.Document:
+                   available_citation_keys=None, external_labels=None, graphics_resolver=None) -> core.Document:
     """
     Converts a string to a document tree structure.
 
@@ -67,6 +67,10 @@ def string_to_tree(string: str, *, latex_numbering: bool = False, mathjax_macros
     original_preamble = string.partition(r"\begin{document}")[0]
     
     string = preprocessor.run_preprocessor(string, mathjax_macros)
+    if graphics_resolver is not None:
+        string = graphics_resolver(string)
+    string = preprocessor.expand_column_types(string)
+    string = extended.linearize_multicols(string)
     all_expands = []
     
     #basic_expands += junkSearcher+replaceSearcher
@@ -90,7 +94,7 @@ def string_to_tree(string: str, *, latex_numbering: bool = False, mathjax_macros
     content_filters.append(extended.OrphanItemSearcher())
     all_expands.append(content_filters)
     all_expands += [[core.OneArgumentJunkSearcher(r"\hspace")]]
-    junk_commands = ["\\centering","\\sffamily","\\itshape","\\nonumber","\\noindent","\\indent","\\newpage","\\em"]
+    junk_commands = ["\\centering","\\sffamily","\\itshape","\\nonumber","\\noindent","\\indent","\\newpage","\\em", "\\protect"]
     #replace_mentdict = {"\\noindent":""}#"\\prerequisites ":"</p><h1 style=\"font-size:20px\">Prerequisites</h1><p>","\\N ":"\\mathbb{N}","\\id ":"id","\\GL ":"GL","\\Mat ":"\mathfrak{M}"}
     all_expands += [[core.JunkSearcher(elem) for elem in junk_commands]]
 
@@ -106,6 +110,7 @@ def string_to_tree(string: str, *, latex_numbering: bool = False, mathjax_macros
     document.literals = literals
     document.latex_numbering = latex_numbering
     document.label_registry = core.LabelRegistry()
+    document.external_labels = external_labels or {}
     document.available_citation_keys = available_citation_keys
     #document.globals.number_within_equation = number_within_equation
     
@@ -654,7 +659,7 @@ def split_document_to_files(document_md, output_folder, depth=2, output_suffix="
 
 def process_string(output_folder: str, string: str, depth=2, output_suffix: str = ".md", verify=True,
                    *, latex_numbering=False, project_title=None, include_bibliography=True,
-                   mathjax_macros=None, available_citation_keys=None):
+                   mathjax_macros=None, available_citation_keys=None, external_labels=None, graphics_resolver=None):
     """
     Processes a LaTeX string and writes the document to hierarchical MyST files.
     
@@ -688,7 +693,8 @@ def process_string(output_folder: str, string: str, depth=2, output_suffix: str 
     
     # Convert LaTeX to document tree
     document = string_to_tree(string, latex_numbering=latex_numbering, mathjax_macros=mathjax_macros,
-                              available_citation_keys=available_citation_keys)
+                              available_citation_keys=available_citation_keys, external_labels=external_labels,
+                              graphics_resolver=graphics_resolver)
     
     # Split document into hierarchical files with verification
     structure = split_document_to_files(

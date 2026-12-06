@@ -62,6 +62,39 @@ def optional(text):
     return "", text
 
 
+def linearize_multicols(source):
+    """Discard print columns while retaining their optional heading and body."""
+    pattern = re.compile(r"\\begin\{multicols\*?\}")
+    output = []
+    while match := pattern.search(source):
+        math = next((item for item in CommandSearcher.math_pattern.finditer(source)
+                     if item.start() <= match.start() < item.end()), None)
+        if math:
+            output.append(source[:math.end()])
+            source = source[math.end():]
+            continue
+        name = match.group()[7:-1]
+        end = rf"\end{{{name}}}"
+        depth = 1
+        for token in re.finditer(re.escape(match.group()) + "|" + re.escape(end), source[match.end():]):
+            depth += 1 if token.group() == match.group() else -1
+            if not depth:
+                break
+        if depth:
+            break
+        try:
+            pre, content, post = begin_end_split(source, match.group(), end)
+            _, content = argument(content)
+            heading, content = optional(content)
+            if content.lstrip().startswith("["):
+                _, content = optional(content)
+        except ValueError:
+            break
+        output.append(pre + "\n" + heading + "\n" + linearize_multicols(content) + "\n")
+        source = post
+    return "".join(output) + source
+
+
 def citation_affix(text):
     """Render LaTeX notes without nested braces in bibtex role targets.
 
@@ -144,10 +177,12 @@ def protect_literals(source, render=True):
     protected = LiteralStore()
     prefix = "PYTEXMDLITERAL" + uuid4().hex.upper()
     pattern = re.compile(
-        r"(?m)(?<!\\)%[^\n]*|\\begin\{(verbatim\*?|lstlisting|minted|tikzpicture|tikzcd|tikzfadingfrompicture|picture|diagram)\}"
+        r"(?m)(?<!\\)%[^\n]*|\\begin\{(verbatim\*?|Verbatim\*?|lstlisting|minted|tikzpicture|tikzcd|tikzfadingfrompicture|forest|picture|diagram)\}"
         r"|\\verb\*?(?![A-Za-z])|\\(?:tikz|xymatrix)(?![A-Za-z])|\\texttt(?![A-Za-z])"
-        r"|\\(?:href|url)(?![A-Za-z])")
+        r"|\\(?:href|url)(?![A-Za-z])"
+        + (r"|\\pgfmathdeclarefunction(?![A-Za-z])" if render else ""))
     drawings = {}
+    pgf_functions = {}
     output = []
     while match := pattern.search(source):
         output.append(source[:match.start()])
@@ -169,7 +204,7 @@ def protect_literals(source, render=True):
         if env:
             options = ""
             language = ""
-            if env in ("minted", "lstlisting"):
+            if env in ("minted", "lstlisting", "Verbatim", "Verbatim*"):
                 options, rest = optional(rest)
                 if env == "minted":
                     language, rest = argument(rest)
@@ -179,7 +214,19 @@ def protect_literals(source, render=True):
             end = rf"\end{{{env}}}"
             if end not in rest:
                 raise ValueError(f"Missing {end}")
-            content, source = rest.split(end, 1)
+            if env == "forest":
+                markers = re.compile(r"(?m)(?<!\\)%[^\n]*|\\(begin|end)\{forest\}")
+                depth = 1
+                for marker in markers.finditer(rest):
+                    if marker.group(1):
+                        depth += 1 if marker.group(1) == "begin" else -1
+                        if depth == 0:
+                            content, source = rest[:marker.start()], rest[marker.end():]
+                            break
+                else:
+                    raise ValueError(f"Missing {end}")
+            else:
+                content, source = rest.split(end, 1)
             if env == "diagram":
                 converted_source = _legacy_square_diagram(content)
                 if converted_source is None:
@@ -188,7 +235,7 @@ def protect_literals(source, render=True):
                 rendered = ("\n\n```{tikz}\n\n"
                             + r"\begin{tikzpicture}\node[inner sep=0pt]{$" + converted_source
                             + r"$};\end{tikzpicture}" + "\n```\n\n")
-            elif env.startswith("tikz") or env == "picture":
+            elif env.startswith("tikz") or env in {"picture", "forest"}:
                 content = rf"\begin{{{env}}}" + content + rf"\end{{{env}}}"
                 if env == "picture":
                     content = (r"\begin{tikzpicture}\node[inner sep=0pt]{" + content
@@ -196,6 +243,16 @@ def protect_literals(source, render=True):
                 rendered = "\n\n```{tikz}\n\n" + content + "\n```\n\n"
             else:
                 rendered = code_block(content, language)
+        elif match.group() == r"\pgfmathdeclarefunction":
+            try:
+                for _ in range(3):
+                    _, rest = argument(rest)
+            except ValueError:
+                output.append(match.group())
+                source = source[match.end():]
+                continue
+            source = rest
+            rendered = original[:len(original) - len(source)]
         elif match.group().startswith(r"\verb"):
             if not rest or rest[0].isspace():
                 raise ValueError("\\verb requires a non-whitespace delimiter")
@@ -206,6 +263,9 @@ def protect_literals(source, render=True):
             rendered, source = code_span(rest[1:end]), rest[end + 1:]
         elif match.group() in (r"\href", r"\url"):
             content, source = argument(rest)
+            if re.search(r"#[1-9]", content):
+                output.append(match.group() + "{" + content + "}")
+                continue
             token = prefix + str(len(protected)) + "END"
             protected[token] = content
             output.append(match.group() + "{" + token + "}")
@@ -237,18 +297,31 @@ def protect_literals(source, render=True):
             rendered = "{tikz}`" + drawing + "`"
         token = prefix + str(len(protected)) + "END"
         protected[token] = rendered if render else original[:len(original) - len(source)]
-        if (env and (env.startswith("tikz") or env in {"picture", "diagram"})) or match.group() in (r"\tikz", r"\xymatrix"):
+        if match.group() == r"\pgfmathdeclarefunction":
+            pgf_functions[token] = rendered
+        if (env and (env.startswith("tikz") or env in {"picture", "diagram", "forest"})) or match.group() in (r"\tikz", r"\xymatrix"):
             drawings[token] = converted_source or original[:len(original) - len(source)]
         output.append(token)
     output.append(source)
     tokenized = "".join(output)
     if render:
-        libraries, styles, commands = [], [], {}
+        libraries, styles, forest_styles, commands = [], list(pgf_functions.values()), [], {}
+        if drawings:
+            for token in pgf_functions:
+                protected[token] = ""
         # Read configuration only outside code, comments, and drawing bodies.
         clean = re.sub(r"(?m)(?<!\\)%[^\n]*", "", tokenized)
         declarations = {"newcommand", "renewcommand", "providecommand"}
-        for match in re.finditer(r"\\(usetikzlibrary|tikzset|pgfplotsset|newcommand|renewcommand|providecommand)(?![A-Za-z])", clean):
+        for match in re.finditer(r"\\(usetikzlibrary|tikzset|tikzstyle|pgfplotsset|pgfkeys|forestset|newcommand|renewcommand|providecommand)(?![A-Za-z])", clean):
             rest = clean[match.end():].lstrip()
+            if match.group(1) == "tikzstyle":
+                name, rest = argument(rest)
+                rest = rest.lstrip()
+                if not rest.startswith("=") or not rest[1:].lstrip().startswith("["):
+                    continue
+                value, rest = argument(rest[1:], "[", "]")
+                styles.append(r"\tikzstyle{" + name + "}=[" + value + "]")
+                continue
             if match.group(1) in declarations:
                 rest = rest.removeprefix("*").lstrip()
                 command = re.match(r"\\(?:[A-Za-z@]+|.)", rest)
@@ -267,23 +340,26 @@ def protect_literals(source, render=True):
                 if "@" not in value:
                     definition = clean[match.start():len(clean) - len(rest)]
                     if match.group(1) == "renewcommand":
-                        definition = r"\providecommand{" + value + "}{}\n" + definition
+                        definition = r"\providecommand{" + value + "}{}" + "\n" + definition
                     commands[value] = definition
-            else:
+            elif match.group(1) == "forestset":
+                forest_styles.append(r"\forestset{" + value + "}")
+            elif match.group(1) != "pgfkeys" or re.match(r"\s*/pgf/number format(?:/|\s*[,=]|\s*$)", value):
                 styles.append("\\" + match.group(1) + "{" + value + "}")
         libs = "\n:libs: " + ", ".join(dict.fromkeys(libraries)) if libraries else ""
         protected.drawings = drawings
         protected.libraries = libs
         command_token = re.compile(r"\\[A-Za-z@]+")
         for token, original in drawings.items():
-            pending = command_token.findall(original + "\n".join(styles))
+            drawing_styles = styles + (forest_styles if r"\begin{forest}" in original else [])
+            pending = command_token.findall(original + "\n".join(drawing_styles))
             needed = set()
             while pending:
                 macro = pending.pop()
                 if macro in commands and macro not in needed:
                     needed.add(macro)
                     pending.extend(command_token.findall(commands[macro]))
-            definitions = [*(value for name, value in commands.items() if name in needed), *styles]
+            definitions = [*(value for name, value in commands.items() if name in needed), *drawing_styles]
             restored = []
             for definition in definitions:
                 for key, raw in drawings.items():
@@ -432,6 +508,9 @@ class Reference(core.Element):
             label = core.lookup_label(self.labels[0], self)
             title = "".join(child.to_string() for child in self.children)
             if label is None:
+                external = getattr(self.search_class(core.Document), "external_labels", {}).get(self.labels[0])
+                if external and external[1]:
+                    return f"[{title}](<{external[1]}>)"
                 print(f"WARNING: unresolved LaTeX reference: {self.labels[0]}")
                 return title
             return f"[{title}](#{label})"
@@ -452,6 +531,12 @@ class Reference(core.Element):
                 for node in document.all_childs():
                     if isinstance(node, core.SectionLike) and node.label == label:
                         return f"[{node.name}](#{label})"
+        if self.kind == "eqref" and core.lookup_label(self.labels[0].strip(), self) is None:
+            external = getattr(self.search_class(core.Document), "external_labels", {}).get(self.labels[0].strip())
+            if external:
+                number, url = external
+                text = "(" + html.escape(number) + ")"
+                return f"[{text}](<{url}>)" if url else text
         return ", ".join(core.ref_call(label.strip(), owner=self) for label in self.labels)
 
 
@@ -494,10 +579,10 @@ class Citation(core.RawText):
 
 class CommandSearcher(core.Searcher):
     names = ("href", "url", "hyperref", "autoref", "nameref", "cref", "Cref", "ref",
-             "footnote", "footnotemark", "footnotetext", "underline", "textsc",
+             "footnote", "footnotemark", "footnotetext", "marginnote", "textsl", "underline", "textsc",
              "textsuperscript", "textsubscript", "textcolor", "colorbox", "color",
-             "citep", "citet", "parencite", "textcite", "cite", "citeauthor", "citeyear", "subfloat", "subfigure",
-             "usetikzlibrary", "tikzset", "pgfplotsset", "graphicspath")
+             "citep", "citet", "citeasnoun", "parencite", "textcite", "cite", "citeauthor", "citeyear", "subfloat", "subfigure",
+             "usetikzlibrary", "tikzset", "pgfplotsset", "forestset", "graphicspath")
     pattern = re.compile(r"\\(" + "|".join(sorted(names, key=len, reverse=True)) + r")\*?(?![A-Za-z])")
     math_pattern = re.compile(
         r"(?s)(?<!\\)\$\$.*?(?<!\\)\$\$|(?<!\\)\$[^$]*?(?<!\\)\$"
@@ -526,6 +611,11 @@ class CommandSearcher(core.Searcher):
         name, rest = match.group(1), string[match.end():]
         document = parent.search_class(core.Document)
         pre = string[:match.start()]
+        if name == "marginnote":
+            _, rest = optional(rest)
+            content, rest = argument(rest)
+            _, rest = optional(rest)
+            return pre, Wrapped(content, parent), rest
         if name in ("footnote", "footnotemark", "footnotetext"):
             number, rest = optional(rest)
             if number:
@@ -542,14 +632,14 @@ class CommandSearcher(core.Searcher):
                 definition = Wrapped(content, document)
                 document.footnotes.append((note, definition))
             return pre, core.RawText(marker, parent), rest
-        if name in ("cite", "citep", "citet", "parencite", "textcite", "citeauthor", "citeyear"):
+        if name in ("cite", "citep", "citet", "citeasnoun", "parencite", "textcite", "citeauthor", "citeyear"):
             notes = []
             while rest.lstrip().startswith("[") and len(notes) < 2:
                 note, rest = optional(rest)
                 notes.append(note)
             keys, rest = argument(rest)
             keys = [key.strip() for key in keys.split(",")]
-            role = {"citet": "t", "textcite": "t", "citeauthor": "author", "citeyear": "year"}.get(name, "p")
+            role = {"citet": "t", "citeasnoun": "t", "textcite": "t", "citeauthor": "author", "citeyear": "year"}.get(name, "p")
             # Citation affixes use the installed sphinxcontrib-bibtex target syntax.
             prenote = citation_affix(notes[0]) if len(notes) == 2 else ""
             postnote = citation_affix(notes[-1]) if notes else ""
@@ -560,6 +650,13 @@ class CommandSearcher(core.Searcher):
             return pre, Reference(parent, [label], title), rest
         if name in ("autoref", "nameref", "ref", "cref", "Cref"):
             labels, rest = argument(rest)
+            if labels.startswith("{") and labels.endswith("}"):
+                try:
+                    inner, remainder = argument(labels)
+                    if not remainder.strip():
+                        labels = inner
+                except ValueError:
+                    pass
             return pre, Reference(parent, labels.split(","), kind=name), rest
         if name in ("subfloat", "subfigure"):
             from .figures import FloatElement
@@ -574,7 +671,7 @@ class CommandSearcher(core.Searcher):
         if name in ("textcolor", "colorbox", "color"):
             model, rest = optional(rest)
         value, rest = argument(rest)
-        if name in ("usetikzlibrary", "tikzset", "pgfplotsset", "graphicspath"):
+        if name in ("usetikzlibrary", "tikzset", "pgfplotsset", "forestset", "graphicspath"):
             return pre, core.RawText("", parent), rest
         if name in ("href", "url"):
             value = document.literals.get(value, value)
@@ -621,7 +718,7 @@ class CommandSearcher(core.Searcher):
             else:
                 value, rest = argument(rest)
             return pre, Wrapped(value, parent, f'<span style="{property_name}: {color}">', "</span>"), rest
-        wrappers = {"underline": ("<u>", "</u>"), "textsc": ('<span style="font-variant: small-caps">', "</span>"),
+        wrappers = {"textsl": ("<em>", "</em>"), "underline": ("<u>", "</u>"), "textsc": ('<span style="font-variant: small-caps">', "</span>"),
                     "textsuperscript": ("<sup>", "</sup>"), "textsubscript": ("<sub>", "</sub>")}
         before, after = wrappers[name]
         return pre, Wrapped(value, parent, before, after), rest
@@ -633,7 +730,7 @@ class SubfloatSearcher(CommandSearcher):
 
 
 class EnvironmentSearcher(core.Searcher):
-    pattern = re.compile(r"\\begin\{(description|quote|quotation|center|flushleft|flushright)\}")
+    pattern = re.compile(r"\\begin\{(description|quote|quotation|center|flushleft|flushright|preview|mdframed|minipage|scriptsize)\}")
 
     def position(self, string):
         match = self.pattern.search(string)
@@ -643,6 +740,16 @@ class EnvironmentSearcher(core.Searcher):
         match = self.pattern.search(string)
         name = match.group(1)
         pre, content, post = begin_end_split(string, rf"\begin{{{name}}}", rf"\end{{{name}}}")
+        if name == "preview":
+            return pre, Wrapped(content, parent), post
+        if name == "minipage":
+            _, content = optional(content)
+            _, content = argument(content)
+            return pre, Wrapped(content, parent), post
+        if name == "scriptsize":
+            return pre, Wrapped(content, parent), post
+        if name == "mdframed":
+            _, content = optional(content)
         if name == "description":
             _, content = optional(content)
             return pre, Description(content, parent), post
@@ -713,4 +820,5 @@ def diagnose(document):
 
 
 def get_all_filters():
-    return [CommandSearcher(), EnvironmentSearcher()]
+    from .tables import ThreePartTableSearcher, TableNoteMarkerSearcher
+    return [CommandSearcher(), EnvironmentSearcher(), ThreePartTableSearcher(), TableNoteMarkerSearcher()]

@@ -66,6 +66,9 @@ def process_file(
     mathjax_macros: dict = None,
     *,
     latex_numbering: bool = False,
+    external_label_file=None,
+    external_url_template=None,
+    allow_pdf_tex_compile: bool = False,
 ) -> None:
     """Process a LaTeX file and generate documentation.
 
@@ -77,6 +80,8 @@ def process_file(
         depth (int, optional): Depth for processing sections. Defaults to 3.
         output_suffix (str, optional): Suffix for output files. Defaults to ".md".
         mathjax_macros (dict, optional): MathJax macro definitions for conf.py.
+        allow_pdf_tex_compile (bool): Compile PDF+LaTeX overlays with TeX. Only
+            enable for trusted projects; TeX is not sandboxed. Defaults to False.
 
     Returns:
         None
@@ -86,9 +91,13 @@ def process_file(
     """
     latex_content = load_tex_file(input_file, exclude_directories=(output_folder,))
     file_string = latex_content.content
+    from .external_refs import load_external_labels
+    external_labels = load_external_labels(file_string, input_file, external_label_file, external_url_template)
     create_sphinx_documentation(output_folder,project_name,author,version)
     source_folder = os.path.join(output_folder, "source")
-    from .filter.assets import copy_graphics
+    from .filter.assets import copy_graphics, render_pdf_tex
+    file_string = render_pdf_tex(file_string, input_file, source_folder,
+                                 allow_pdf_tex_compile=allow_pdf_tex_compile)
     file_string = copy_graphics(file_string, input_file, source_folder, latex_content.image_files)
 
     # Copy every .bib file found in the project directly to the Sphinx
@@ -130,12 +139,19 @@ def process_file(
         include_bibliography=bool(copied_bib_names),
         mathjax_macros=mathjax_macros,
         available_citation_keys=citation_keys,
+        graphics_resolver=lambda content: copy_graphics(
+            content, input_file, source_folder, latex_content.image_files),
+        external_labels=external_labels,
     )
     if output_suffix == ".md":
         _update_generated_pages(output_folder, sections, bool(copied_bib_names))
     # Re-write conf.py with discovered bibliography files and user macros.
+    from .sphinx_doc import standalone_tikz_preamble
+    tikz_size, tikz_preamble = standalone_tikz_preamble(file_string)
     create_config_file(output_folder, project_name, author, version,
-                       bib_filenames=copied_bib_names,
-                       mathjax_macros=mathjax_macros,
-                       bibtex_reference_style=sections.get("bibliography_reference_style", "label"))
+                        bib_filenames=copied_bib_names,
+                        mathjax_macros=mathjax_macros,
+                        tikz_source_preamble=tikz_preamble,
+                        tikz_source_size=tikz_size,
+                        bibtex_reference_style=sections.get("bibliography_reference_style", "label"))
     #make_html(output_folder)

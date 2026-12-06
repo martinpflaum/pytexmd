@@ -162,8 +162,15 @@ def lookup_label(org, owner=None):
 def ref_call(org: str, *, owner=None) -> str:
     label = lookup_label(org, owner)
     if label is None:
+        document = owner.search_class(Document) if owner is not None else None
+        external = getattr(document, "external_labels", {}).get(org)
+        if external:
+            import html
+            number, url = external
+            text = html.escape(number)
+            return f"[{text}](<{url}>)" if url else text
         print(f"WARNING: unresolved LaTeX reference: {org}")
-        return "??"
+        return f"[unresolved: {org}]"
     labels = labels_for(owner)
     return LABEL_TYPE_TO_STR_FUNCS[labels.types[label]](label, labels.names[label])
         

@@ -2,6 +2,7 @@
 
 import ast
 import os
+import re
 import time
 from pathlib import Path
 from pprint import pformat
@@ -52,6 +53,30 @@ def load_config_template() -> str:
         return file.read()
 
 
+def standalone_tikz_preamble(source: str) -> tuple[str, str]:
+    """Transfer a small, known-safe subset of standalone font settings."""
+    from .filter.extended import protect_literals
+
+    source, _ = protect_literals(source, render=False)
+    preamble = re.sub(r"(?m)(?<!\\)%[^\n]*", "", source.partition(r"\begin{document}")[0])
+    cls = re.search(r"\\documentclass\s*(?:\[([^\]]*)\]\s*)?\{standalone\}", preamble)
+    if not cls:
+        return "", ""
+    sizes = re.findall(r"(?:^|,)\s*(10pt|11pt|12pt)\s*(?=,|$)", cls.group(1) or "")
+    size = sizes[0] if len(sizes) == 1 else "10pt" if not sizes else ""
+    result = []
+    allowed = {"helvet": {"", "scaled"}, "fontenc": {"T1"},
+               "sansmath": {"", "eulergreek"}}
+    for match in re.finditer(r"\\usepackage\s*(?:\[([^\]]*)\]\s*)?\{([^{}]*)\}", preamble):
+        options = (match.group(1) or "").strip()
+        package = match.group(2).strip()
+        if package in allowed and options in allowed[package]:
+            result.append(r"\usepackage" + ("[" + options + "]" if options else "") + "{" + package + "}")
+    if re.search(r"\\renewcommand\s*\{?\\familydefault\}?\s*\{\s*\\sfdefault\s*\}", preamble):
+        result.append(r"\renewcommand\familydefault{\sfdefault}")
+    return size, "\n".join(result)
+
+
 def create_config_file(
     output_dir: str,
     project_name: str,
@@ -60,6 +85,8 @@ def create_config_file(
     bib_filenames: list = None,
     mathjax_macros: dict = None,
     bibtex_reference_style: str = "label",
+    tikz_source_preamble: str = "",
+    tikz_source_size: str = "",
 ) -> None:
     """Create the Sphinx ``conf.py`` in the source directory."""
     try:
@@ -73,6 +100,8 @@ def create_config_file(
             .replace("XXAUTHORSXX", repr(author))
             .replace("XXRELEASEXX", repr(version))
             .replace("XXBIBTEXREFERENCESTYLEXX", repr(bibtex_reference_style))
+            .replace("XXTIKZSOURCEPREAMBLEXX", repr(tikz_source_preamble))
+            .replace("XXTIKZSOURCESIZEXX", repr(tikz_source_size))
             .replace(
                 "XXMATHJAXMACROSXX",
                 pformat(
@@ -98,6 +127,7 @@ def create_config_file(
             ".pytexmd-center { text-align: center; }\n"
             ".pytexmd-flushleft { text-align: left; }\n"
             ".pytexmd-flushright { text-align: right; }\n"
+            ".pytexmd-mdframed { border: 1px solid; padding: 1em; margin: 1em 0; }\n"
             ".pytexmd-table { border-collapse: collapse; margin: 1em 0; }\n"
             ".pytexmd-table td { padding: .35em .7em; vertical-align: top; }\n",
             encoding="utf-8",

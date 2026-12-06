@@ -36,6 +36,8 @@ def main() -> None:
     parser.add_argument("--project_name", help="Project name", default="My Project", type=str)
     parser.add_argument("--author", help="Author name", default="Author", type=str)
     parser.add_argument("--version", help="Version string", default="1.0", type=str)
+    parser.add_argument("--allow-pdf-tex-compile", action="store_true",
+                        help="Compile PDF+LaTeX overlays with TeX (trusted projects only)")
     args = parser.parse_args()
     print(f"Processing {args.input_file}")
     process_file(
@@ -45,7 +47,8 @@ def main() -> None:
         args.output_suffix,
         args.project_name,
         args.author,
-        args.version
+        args.version,
+        allow_pdf_tex_compile=args.allow_pdf_tex_compile,
     )
 
 if __name__ == "__main__":

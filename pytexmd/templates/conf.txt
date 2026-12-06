@@ -70,6 +70,8 @@ tikz_latex_preamble = r"""
 \providecommand{\lixo}[1]{}
 \providecommand{\grpT}{\mathbb{T}}
 """
+tikz_latex_preamble += "\n" + XXTIKZSOURCEPREAMBLEXX + "\n"
+pytexmd_tikz_class_size = XXTIKZSOURCESIZEXX
 
 
 tikz_tikzlibraries = "arrows, arrows.meta, calc, positioning, matrix, fit, quotes, shapes, decorations.pathmorphing, decorations.markings"
@@ -151,6 +153,23 @@ def _pytexmd_which(program):
 
 _pytexmd_tikz.which = _pytexmd_which
 
+if not hasattr(_pytexmd_tikz, "_pytexmd_original_cleanup_tikzcode"):
+    _pytexmd_tikz._pytexmd_original_cleanup_tikzcode = _pytexmd_tikz.cleanup_tikzcode
+
+
+def _pytexmd_cleanup_tikzcode(translator, node):
+    source = node.get("tikz", "")
+    cleaned = _pytexmd_tikz._pytexmd_original_cleanup_tikzcode(translator, node)
+    if r"\begin{forest}" in source and r"\begin{tikz" not in source:
+        # Forest creates its own tikzpicture; nesting it can recurse in PGF.
+        prefix, suffix = "\\begin{tikzpicture}\n", "\n\\end{tikzpicture}"
+        if cleaned.startswith(prefix) and cleaned.endswith(suffix):
+            cleaned = cleaned[len(prefix):-len(suffix)]
+    return cleaned
+
+
+_pytexmd_tikz.cleanup_tikzcode = _pytexmd_cleanup_tikzcode
+
 if not hasattr(_pytexmd_tikz, "_pytexmd_original_html_visit_tikz"):
     _pytexmd_tikz._pytexmd_original_html_visit_tikz = _pytexmd_tikz.html_visit_tikz
     _pytexmd_tikz._pytexmd_original_html_depart_tikz = _pytexmd_tikz.html_depart_tikz
@@ -164,11 +183,27 @@ def _pytexmd_html_visit_tikz(translator, node):
     config = translator.builder.config
     if _pytexmd_shutil.which(config.latex_engine):
         preamble = config.tikz_latex_preamble
+        original_tikz = node.get("tikz", "")
+        original_head = _pytexmd_tikz.DOC_HEAD
         if r"\xymatrix" in node.get("tikz", ""):
             config.tikz_latex_preamble += "\n" + r"\usepackage[all]{xy}"
+        if r"\begin{forest}" in node.get("tikz", "") or r"\forestset" in node.get("tikz", ""):
+            config.tikz_latex_preamble += "\n" + r"\usepackage{forest}"
         try:
+            # The extension hashes only the drawing, not TeX setup or DPI.
+            import hashlib
+            size = config.pytexmd_tikz_class_size
+            if size in ("10pt", "11pt", "12pt"):
+                _pytexmd_tikz.DOC_HEAD = original_head.replace("[12pt,tikz]", "[" + size + ",tikz]")
+            settings = (size, config.tikz_latex_preamble, translator.builder._tikz_preamble,
+                        config.tikz_tikzlibraries, node.get("libs", ""), config.latex_engine,
+                        config.tikz_resolution, config.tikz_proc_suite, config.tikz_transparent)
+            digest = hashlib.sha256(repr(settings).encode("utf-8")).hexdigest()
+            node["tikz"] = original_tikz + "\n\\relax% pytexmd-" + digest
             _pytexmd_tikz_html_visit(translator, node)
         finally:
+            node["tikz"] = original_tikz
+            _pytexmd_tikz.DOC_HEAD = original_head
             config.tikz_latex_preamble = preamble
     rendered = translator.body[body_start:]
     opened = any(
@@ -228,4 +263,5 @@ def _pytexmd_unique_wrapper_ids(app, doctree, docname):
 
 
 def setup(app):
+    app.add_config_value("pytexmd_tikz_class_size", "", "html")
     app.connect("doctree-resolved", _pytexmd_unique_wrapper_ids)

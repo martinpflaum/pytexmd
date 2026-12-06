@@ -33,7 +33,7 @@ class FloatElement(Element):
 
 
 class FloatSearcher(Searcher):
-    pattern = re.compile(r"\\begin\{(figure\*?|subfigure|table\*?|subtable)\}")
+    pattern = re.compile(r"\\begin\{(figure\*?|subfigure|table\*?|subtable|wrapfigure|sidewaysfigure\*?|sidewaystable\*?)\}")
 
     def position(self, string):
         match = self.pattern.search(string)
@@ -45,7 +45,20 @@ class FloatSearcher(Searcher):
         pre, content, post = begin_end_split(
             string, rf"\begin{{{kind}}}", rf"\end{{{kind}}}")
         _, content = optional_argument(content)
-        if kind in ("subfigure", "subtable"):
+        if kind == "wrapfigure":
+            from .extended import argument, optional, report
+            _, content = argument(content)  # placement
+            _, content = optional(content)  # overhang
+            _, content = argument(content)  # width
+            report(parent.search_class(Document), "wrapfigure",
+                   "Text wrapping and float layout are not reproduced")
+            kind = "figure"
+        elif kind.startswith("sideways"):
+            from .extended import report
+            report(parent.search_class(Document), kind,
+                   "Sideways float rotation is not reproduced")
+            kind = kind.removeprefix("sideways")
+        elif kind in ("subfigure", "subtable"):
             _, content = split_on_first_brace(content)  # LaTeX layout width
         return pre, FloatElement(content, parent, kind), post
 
@@ -62,6 +75,24 @@ class CaptionSearcher(Searcher):
         _, rest = optional_argument(string[match.end():])
         caption, post = split_on_first_brace(rest)
         return string[:match.start()], CaptionElement(caption, parent), post
+
+
+class CaptionSetupSearcher(Searcher):
+    pattern = re.compile(r"\\captionsetup(?![a-zA-Z])")
+
+    def position(self, string):
+        match = self.pattern.search(string)
+        return match.start() if match else -1
+
+    def split_and_create(self, string, parent):
+        from .core import RawText
+        from .extended import argument, optional, report
+        match = self.pattern.search(string)
+        _, rest = optional(string[match.end():])
+        _, post = argument(rest)
+        report(parent.search_class(Document), r"\captionsetup",
+               "Caption formatting options are not reproduced")
+        return string[:match.start()], RawText("", parent), post
 
 
 class CaptionElement(Element):
@@ -112,9 +143,9 @@ class GraphicsSearcher(Searcher):
             key, _, value = option.strip().partition("=")
             value = value.strip().strip("{}")
             if key in ("width", "height"):
-                relative = re.fullmatch(r"([\d.]+)\\(?:textwidth|linewidth|columnwidth)", value)
+                relative = re.fullmatch(r"([\d.]*)\\(?:textwidth|linewidth|columnwidth)", value)
                 if relative and key == "width":
-                    value = f"{float(relative.group(1)) * 100:g}%"
+                    value = f"{float(relative.group(1) or 1) * 100:g}%"
                 if re.fullmatch(r"[\d.]+(?:%|px|pt|cm|mm|in|em|ex)", value):
                     settings.append(f":{key}: {value}")
                 else:
@@ -145,4 +176,4 @@ def get_all_filters():
     from .tables import TableSearcher
     from .extended import SubfloatSearcher
     return [FloatSearcher(), SubfloatSearcher(), TikzSearcher(), InlineTikz, GraphicsSearcher(),
-            TableSearcher(), CaptionSearcher()]
+            TableSearcher(), CaptionSearcher(), CaptionSetupSearcher()]

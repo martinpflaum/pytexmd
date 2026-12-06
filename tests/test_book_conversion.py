@@ -11,6 +11,30 @@ from pytexmd.filter.file_maker import split_document_to_files, string_to_tree
 
 
 class BookConversionTests(unittest.TestCase):
+    def test_multicols_heading_and_content_are_linearized_before_splitting(self):
+        source = r"""\begin{document}\section{First}Text.
+\begin{multicols}{2}[\section{Other chapters}][1cm]
+\begin{enumerate}\item One.\item Two.\end{enumerate}
+\end{multicols}\end{document}"""
+        document = string_to_tree(source)
+        with tempfile.TemporaryDirectory() as directory:
+            split_document_to_files(document, directory, depth=2, include_bibliography=False)
+            output = (Path(directory) / "other_chapters.md").read_text(encoding="utf-8")
+        self.assertIn("One.", output)
+        self.assertIn("Two.", output)
+        self.assertNotIn("multicols", output)
+        self.assertNotIn("1cm", output)
+
+    def test_unresolved_cross_chapter_reference_keeps_key(self):
+        output = string_to_tree(r"\begin{document}See \ref{algebra-lemma-example}.\end{document}").to_string()
+        self.assertIn("[unresolved: algebra-lemma-example]", output)
+
+    def test_multicols_normalization_preserves_math_and_unclosed_input(self):
+        from pytexmd.filter.extended import linearize_multicols
+        math = r"$\begin{multicols}{2}x\end{multicols}$"
+        malformed = r"\begin{multicols}{2}unfinished"
+        self.assertEqual(linearize_multicols(math + malformed), math + malformed)
+
     def test_math_primes_and_tildes_are_not_rewritten_as_prose(self):
         source = r"""\begin{document}$P'' \sim Q~x$
 \begin{equation}x''=y~z\end{equation}

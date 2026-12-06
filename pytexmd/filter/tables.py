@@ -4,7 +4,7 @@ import re
 from html import escape
 
 from . import core
-from .extended import argument, optional, Wrapped, report
+from .extended import argument, optional, Wrapped, report, CommandSearcher
 from .splitting import begin_end_split
 
 
@@ -50,23 +50,35 @@ def split_top_level(source, separator):
     return parts
 
 
-def columns(specification):
+def columns(specification, with_math=False):
     """Read standard alignments, paragraph widths, repetitions and X columns."""
     result = []
+    math_prefix = ""
     while specification:
         char, specification = specification[0], specification[1:]
         if char in "lcrX":
-            result.append(({"l": "left", "c": "center", "r": "right", "X": "left"}[char], ""))
+            result.append(({"l": "left", "c": "center", "r": "right", "X": "left"}[char], "", math_prefix))
+            math_prefix = ""
         elif char in "pmb":
             width, specification = argument(specification)
-            result.append(("left", width))
+            result.append(("left", width, math_prefix))
+            math_prefix = ""
         elif char == "*":
-            count, specification = argument(specification)
+            match = re.match(r"\s*(\d+)", specification)
+            if match:
+                count, specification = match.group(1), specification[match.end():]
+            else:
+                count, specification = argument(specification)
             repeated, specification = argument(specification)
-            result.extend(columns(repeated) * int(count))
+            result.extend(columns(repeated, with_math=True) * int(count))
         elif char in "@!><":
-            _, specification = argument(specification)
-    return result
+            modifier, specification = argument(specification)
+            if char == ">":
+                if re.search(r"\\begin\{math\}|(?<!\\)\$", modifier):
+                    math_prefix = " "
+                if math_prefix and r"\displaystyle" in modifier:
+                    math_prefix = r"\displaystyle "
+    return result if with_math else [column[:2] for column in result]
 
 
 def css_length(value):
@@ -74,6 +86,79 @@ def css_length(value):
     if match:
         return f"{float(match.group(1) or 1) * 100:g}%"
     return value if re.fullmatch(r"[\d.]+(?:cm|mm|in|pt|em|ex|px|%)", value) else ""
+
+
+class ThreePartTableSearcher(core.Searcher):
+    pattern = re.compile(r"\\begin\{(threeparttable|tablenotes)\}")
+
+    def position(self, string):
+        match = self.pattern.search(string)
+        return match.start() if match else -1
+
+    def split_and_create(self, string, parent):
+        match = self.pattern.search(string)
+        name = match.group(1)
+        pre, content, post = begin_end_split(string, rf"\begin{{{name}}}", rf"\end{{{name}}}")
+        options, content = optional(content)
+        if name == "threeparttable":
+            return pre, Wrapped(content, parent), post
+        if options:
+            report(parent.search_class(core.Document), "tablenotes",
+                   "Table note layout options are not reproduced")
+        return pre, TableNotes(content, parent), post
+
+
+class TableNotes(core.Element):
+    def __init__(self, content, parent):
+        super().__init__("", parent)
+        self.children = []
+        tokens = re.compile(r"\\(?:begin|end)\{[^}]+\}|\\item(?![A-Za-z])|\\[{}]|[{}]")
+        braces = depth = 0
+        items = []
+        for token in tokens.finditer(content):
+            value = token.group()
+            if value == "{":
+                braces += 1
+            elif value == "}":
+                braces = max(0, braces - 1)
+            elif not braces and value.startswith(r"\begin{"):
+                depth += 1
+            elif not braces and value.startswith(r"\end{"):
+                depth = max(0, depth - 1)
+            elif not braces and not depth and value == r"\item":
+                items.append(token)
+        start = items[0].start() if items else len(content)
+        self.children.append(Wrapped(content[:start], self))
+        for index, item in enumerate(items):
+            end = items[index + 1].start() if index + 1 < len(items) else len(content)
+            label, body = optional(content[item.end():end])
+            if label:
+                self.children.append(Wrapped(label, self, "\n\n<sup>", "</sup> "))
+            else:
+                self.children.append(core.RawText("\n\n", self))
+            self.children.append(Wrapped(body.strip(), self))
+
+    def to_string(self):
+        return "\n\n" + "".join(child.to_string() for child in self.children).strip() + "\n\n"
+
+
+class TableNoteMarkerSearcher(core.Searcher):
+    pattern = re.compile(r"\\tnote(?![A-Za-z])")
+
+    def position(self, string):
+        match = self.pattern.search(string)
+        while match:
+            math = next((span for span in CommandSearcher.math_pattern.finditer(string)
+                         if span.start() <= match.start() < span.end()), None)
+            if math is None:
+                return match.start()
+            match = self.pattern.search(string, math.end())
+        return -1
+
+    def split_and_create(self, string, parent):
+        position = self.position(string)
+        label, post = argument(string[position + len(r"\tnote"):])
+        return string[:position], Wrapped(label, parent, "<sup>", "</sup>"), post
 
 
 class TableSearcher(core.Searcher):
@@ -99,7 +184,7 @@ class TableSearcher(core.Searcher):
 class Table(core.Element):
     def __init__(self, content, parent, specification, width):
         super().__init__("", parent)
-        self.columns = columns(specification)
+        self.columns = columns(specification, with_math=True)
         self.width = width
         self.children = []
         document = parent.search_class(core.Document)
@@ -153,17 +238,19 @@ class Table(core.Element):
                     inner, rest = argument(rest)
                     if multi_column:
                         colspan = int(count)
-                        alignment = columns(layout)
+                        alignment = columns(layout, with_math=True)
                     else:
                         rowspan = int(count)
                         if rowspan < 1:
                             report(document, command, "Only positive integer row spans are supported")
                             rowspan = 1
                     value = inner + rest
+                alignments = alignment or self.columns[column:column + 1]
+                align, cell_width, math = alignments[0] if alignments else ("left", "", False)
+                if math and value:
+                    value = "$" + math + value + "$"
                 cell = Wrapped(value.replace(r"\&", "&"), self)
                 self.children.append(cell)
-                alignments = alignment or self.columns[column:column + 1]
-                align, cell_width = alignments[0] if alignments else ("left", "")
                 cells.append((cell, colspan, rowspan, align, cell_width))
                 if rowspan > 1:
                     for position in range(column, column + colspan):
