@@ -5,12 +5,14 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from sphinx.cmd.build import build_main
 
 from pytexmd.core import process_file
 from pytexmd.filter import string_to_tree
-from pytexmd.sphinx_doc import standalone_tikz_preamble
+from pytexmd.filter.assets import copy_tikz_graphics
+from pytexmd.sphinx_doc import create_config_file, standalone_tikz_preamble
 
 
 class StandaloneTikzTests(unittest.TestCase):
@@ -31,6 +33,88 @@ class StandaloneTikzTests(unittest.TestCase):
         self.assertEqual(standalone_tikz_preamble(r"\documentclass[12pt]{standalone}\begin{document}")[0], "12pt")
         self.assertNotIn("helvet", standalone_tikz_preamble(
             r"\documentclass{standalone}\usepackage[unknown]{helvet}\begin{document}")[1])
+
+    def test_color_definitions_are_preserved(self):
+        colors = (r"\definecolor{grid color}{HTML}{BBADA0}"
+                  r"\definecolor{pixel 0}{HTML}{CCC0B3}")
+        source = (r"\documentclass[tikz]{standalone}\usepackage{tikz}" + colors
+                  + r"\begin{document}\begin{tikzpicture}"
+                    r"\node[fill=pixel 0] {0};\end{tikzpicture}\end{document}")
+        _, preamble = standalone_tikz_preamble(source)
+        self.assertIn(r"\definecolor{grid color}{HTML}{BBADA0}", preamble)
+        self.assertIn(r"\definecolor{pixel 0}{HTML}{CCC0B3}", preamble)
+        self.assertEqual(standalone_tikz_preamble(source.replace("{standalone}", "{article}")), ("", ""))
+
+    def test_tikz_3dplot_is_transferred_from_a_package_list(self):
+        source = (r"\documentclass{standalone}\usepackage{tikz, pgfplots, tikz-3dplot}"
+                  r"\usepackage{tkz-euclide}\begin{document}")
+        _, preamble = standalone_tikz_preamble(source)
+        self.assertIn(r"\usepackage{tikz-3dplot}", preamble)
+        self.assertNotIn("tkz-euclide", preamble)
+        self.assertNotIn(r"\usepackage{tikz}", preamble)
+        self.assertNotIn(r"\usepackage{pgfplots}", preamble)
+
+    def test_drawing_pdf_is_available_in_isolated_tikz_compile(self):
+        source = (r"\documentclass{standalone}\begin{document}"
+                  r"\begin{tikzpicture}\pgfdeclareimage{img}{jay.pdf}"
+                  r"\node {\pgfuseimage{img}};\end{tikzpicture}"
+                  r"\begin{tikzpicture}\node {\includegraphics{jay.pdf}};\end{tikzpicture}"
+                  r"\end{document}")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            drawing = root / "drawing.tex"
+            drawing.write_text(source, encoding="utf-8")
+            (root / "jay.pdf").write_bytes(b"%PDF-test-image")
+            output = root / "docs"
+            files = copy_tikz_graphics(source, str(drawing), output / "source", {})
+            self.assertEqual(files, ["_pytexmd_assets/tikz/jay.pdf"])
+            self.assertEqual((output / "source" / files[0]).read_bytes(), b"%PDF-test-image")
+            create_config_file(str(output), "Test", "Author", "1", tikz_additional_files=files)
+            sphinx_source = output / "source"
+            (sphinx_source / "references.bib").write_text("", encoding="utf-8")
+            (sphinx_source / "index.md").write_text(
+                "# Test\n\n" + string_to_tree(source).to_string(), encoding="utf-8")
+            isolated_contents = []
+
+            def render(translator, node, *args, **kwargs):
+                isolated = Path(translator.builder._tikz_tempdir)
+                isolated_contents.append((isolated / "jay.pdf").read_bytes())
+                return "_images/tikz-test.png"
+
+            with patch("sphinxcontrib.tikz.render_tikz", side_effect=render), \
+                 patch("shutil.which", return_value="executable"):
+                self.assertEqual(build_main(["-q", "-b", "html", str(sphinx_source),
+                                             str(output / "build")]), 0)
+            self.assertEqual(isolated_contents, [b"%PDF-test-image"] * 2)
+
+    def test_xy_package_project_defs_and_twocell_setup_reach_renderer(self):
+        source = (r"\def\Spec{\mathop{\mathrm{Spec}}}"
+                  r"\xyoption{2cell}\UseAllTwocells"
+                  r"\begin{document}$\xymatrix{\Spec(A)\rrtwocell^f_g{\alpha}&B}$"
+                  r"\end{document}")
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "docs"
+            create_config_file(str(output), "Test", "Author", "1")
+            sphinx_source = output / "source"
+            (sphinx_source / "references.bib").write_text("", encoding="utf-8")
+            (sphinx_source / "index.md").write_text(
+                "# Test\n\n" + string_to_tree(source).to_string(), encoding="utf-8")
+            rendered = []
+
+            def render(translator, node, *args, **kwargs):
+                rendered.append((node["tikz"], translator.builder.config.tikz_latex_preamble))
+                return "_images/tikz-test.png"
+
+            with patch("sphinxcontrib.tikz.render_tikz", side_effect=render), \
+                 patch("shutil.which", return_value="executable"):
+                self.assertEqual(build_main(["-q", "-b", "html", str(sphinx_source),
+                                             str(output / "build")]), 0)
+            self.assertEqual(len(rendered), 1)
+            drawing, preamble = rendered[0]
+            self.assertIn(r"\usepackage[all]{xy}", preamble)
+            for setup in (r"\def\Spec{\mathop{\mathrm{Spec}}}",
+                          r"\xyoption{2cell}", r"\UseAllTwocells"):
+                self.assertIn(setup, drawing)
 
     def test_number_format_is_preserved_but_unrelated_pgfkeys_are_not(self):
         settings = r"\pgfkeys{/pgf/number format/fixed,/pgf/number format/.cd,1000 sep={}}"

@@ -33,10 +33,10 @@ class ListOptionsTests(unittest.TestCase):
         output = string_to_tree(source).to_string()
         self.assertNotIn("leftmargin", output)
         self.assertIn("* First.", output)
-        self.assertIn("(b)", output)
+        self.assertIn(r"(b\)", output)
         self.assertIn("Nested.", output)
         self.assertIn("Custom Second.", output)
-        self.assertIn("(C)\n: Third.", output)
+        self.assertIn(r"(C\)" + "\n: Third.", output)
         self.assertIn("Item label Fourth.", output)
 
     def test_sphinx_does_not_render_list_options(self):
@@ -61,3 +61,36 @@ class ListOptionsTests(unittest.TestCase):
         self.assertIn("Bullet text.", output)
         self.assertIn("Numbered text.", output)
         self.assertIn("(a)", output)
+
+    def test_sphinx_preserves_replacement_like_enumeration_labels(self):
+        source = r"""\begin{document}
+\begin{enumerate}[label=(\alph*),start=3]
+\item Third.
+\item[(r)] Registered.
+\item[(tm)] Trademark.
+\end{enumerate}
+\end{document}"""
+        myst = string_to_tree(source).to_string()
+        self.assertIn(r"(c\)", myst)
+        self.assertIn(r"(r\)", myst)
+        self.assertIn(r"(tm\)", myst)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "conf.py").write_text(
+                "extensions=['myst_parser']\nmyst_enable_extensions=['deflist','replacements']\n",
+                encoding="utf-8",
+            )
+            (root / "index.md").write_text(myst, encoding="utf-8")
+            warnings = io.StringIO()
+            with docutils_namespace():
+                app = Sphinx(str(root), str(root), str(root / "html"), str(root / "doctrees"),
+                             "html", status=io.StringIO(), warning=warnings, freshenv=True)
+                app.build(force_all=True)
+            output = (root / "html/index.html").read_text(encoding="utf-8")
+        self.assertEqual(warnings.getvalue(), "")
+        self.assertIn("<dt>(c)</dt>", output)
+        self.assertIn("<dt>(r)</dt>", output)
+        self.assertIn("<dt>(tm)</dt>", output)
+        self.assertNotIn("©", output)
+        self.assertNotIn("®", output)
+        self.assertNotIn("™", output)

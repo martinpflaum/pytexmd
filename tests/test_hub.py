@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -150,6 +151,32 @@ class HubTests(unittest.TestCase):
             self.assertIn("PDF not found", warnings.getvalue())
             self.assertTrue(output.is_file())
             self.assertNotIn("PDF</a>", output.read_text(encoding="utf-8"))
+
+    def test_dark_mode_diagrams_have_light_backing(self):
+        templates = Path(__file__).parents[1] / "pytexmd" / "templates"
+        css = (templates / "hub-book.css").read_text(encoding="utf-8")
+        self.assertIn('body[data-theme="dark"] .content img[alt="Figure made with TikZ"]', css)
+        self.assertIn('body[data-theme="dark"] .content img[src*=".svg"]:not(.only-dark)', css)
+        self.assertIn('body:not([data-theme="light"]) .content img[alt="Figure made with TikZ"]', css)
+        self.assertEqual(css.count("background: #f4f7fa;"), 2)
+        self.assertNotIn("filter: invert", css)
+
+    def test_book_header_typography_matches_hub(self):
+        templates = Path(__file__).parents[1] / "pytexmd" / "templates"
+        hub = (templates / "hub.css").read_text(encoding="utf-8")
+        book = (templates / "hub-book.css").read_text(encoding="utf-8")
+        for name in (
+            "--pytexmd-nav-font-size",
+            "--pytexmd-nav-title-size",
+            "--pytexmd-nav-theme-size",
+            "--pytexmd-nav-line-height",
+        ):
+            pattern = re.escape(name) + r"\s*:\s*([^;]+);"
+            hub_value = re.search(pattern, hub)
+            book_value = re.search(pattern, book)
+            self.assertIsNotNone(hub_value, name)
+            self.assertIsNotNone(book_value, name)
+            self.assertEqual(hub_value.group(1), book_value.group(1), name)
 
     def test_cli_generates_site_and_reads_json(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -7,7 +7,7 @@ import tempfile
 import warnings
 from pathlib import Path
 
-from .extended import argument, protect_literals
+from .extended import argument, optional, protect_literals
 
 
 def render_pdf_tex(source, input_file, source_folder, *, allow_pdf_tex_compile=False):
@@ -77,6 +77,48 @@ def render_pdf_tex(source, input_file, source_folder, *, allow_pdf_tex_compile=F
     for token, original in literals.items():
         source = source.replace(token, original)
     return source
+
+
+def copy_tikz_graphics(source, input_file, source_folder, image_files):
+    """Stage images used inside drawings for sphinxcontrib-tikz's temp dir."""
+    root = Path(input_file).resolve().parent
+    destination = Path(source_folder) / "_pytexmd_assets" / "tikz"
+    image_paths = [Path(path) for path in image_files.values()]
+    extensions = (".png", ".jpg", ".jpeg", ".pdf", ".eps")
+    _, literals = protect_literals(source, render=False)
+    references = []
+    command = re.compile(r"\\(pgfdeclareimage|includegraphics)\*?(?![A-Za-z])")
+    for drawing in literals.drawings.values():
+        drawing = re.sub(r"(?m)(?<!\\)%[^\n]*", "", drawing)
+        for match in command.finditer(drawing):
+            rest = drawing[match.end():]
+            try:
+                _, rest = optional(rest)
+                if match.group(1) == "pgfdeclareimage":
+                    _, rest = argument(rest)
+                filename, _ = argument(rest)
+            except ValueError:
+                continue
+            references.append(filename)
+
+    copied = []
+    for filename in dict.fromkeys(references):
+        requested = Path(filename)
+        candidates = [root / requested]
+        if not requested.suffix:
+            candidates = [candidate.with_suffix(ext) for candidate in candidates for ext in extensions]
+        found = next((path for path in candidates if path.is_file()), None)
+        if found is None:
+            found = next((path for path in image_paths
+                          if path.name == requested.name
+                          or (not requested.suffix and path.stem == requested.name)), None)
+        if found is None:
+            continue
+        target = destination / found.name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(found, target)
+        copied.append(target.relative_to(source_folder).as_posix())
+    return copied
 
 
 def copy_graphics(source, input_file, source_folder, image_files):

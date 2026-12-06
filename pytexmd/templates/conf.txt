@@ -75,6 +75,8 @@ pytexmd_tikz_class_size = XXTIKZSOURCESIZEXX
 
 
 tikz_tikzlibraries = "arrows, arrows.meta, calc, positioning, matrix, fit, quotes, shapes, decorations.pathmorphing, decorations.markings"
+# The extension copies these files into its isolated TeX working directory.
+tikz_additional_files = XXTIKZADDITIONALFILESXX
 # Select a converter supported by sphinxcontrib-tikz. The extension still
 # requires a TeX engine (normally pdflatex) to compile the generated source.
 if _pytexmd_shutil.which('pdf2svg'):
@@ -92,10 +94,10 @@ else:
 tikz_resolution = 400   # default is 150; use 300–600 for sharp output
 
 mathjax3_config = {
-    "loader": {"load": ["[tex]/physics"]},
+    "loader": {"load": ["[tex]/physics", "[tex]/mathtools"]},
     "tex": {
         "macros": XXMATHJAXMACROSXX,
-        "packages": {"[+]": ["physics"]},
+        "packages": {"[+]": ["physics", "mathtools"]},
         "tags": "ams"
     }
 }
@@ -197,7 +199,8 @@ def _pytexmd_html_visit_tikz(translator, node):
                 _pytexmd_tikz.DOC_HEAD = original_head.replace("[12pt,tikz]", "[" + size + ",tikz]")
             settings = (size, config.tikz_latex_preamble, translator.builder._tikz_preamble,
                         config.tikz_tikzlibraries, node.get("libs", ""), config.latex_engine,
-                        config.tikz_resolution, config.tikz_proc_suite, config.tikz_transparent)
+                        config.tikz_resolution, config.tikz_proc_suite, config.tikz_transparent,
+                        config.tikz_additional_files)
             digest = hashlib.sha256(repr(settings).encode("utf-8")).hexdigest()
             node["tikz"] = original_tikz + "\n\\relax% pytexmd-" + digest
             _pytexmd_tikz_html_visit(translator, node)
@@ -215,7 +218,8 @@ def _pytexmd_html_visit_tikz(translator, node):
         opened = False
     elif config.tikz_proc_suite != 'pdf2svg' and config.tikz_resolution:
         # PNG pixel dimensions reflect the rasterization DPI, not CSS pixels.
-        density = config.tikz_resolution / 96
+        # Display raster diagrams 1.2x larger without changing their 400-DPI assets.
+        density = config.tikz_resolution / 115.2
         for index in range(body_start, len(translator.body)):
             fragment = translator.body[index]
             if '<img ' in fragment and ' src="' in fragment:

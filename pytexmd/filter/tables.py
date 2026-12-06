@@ -50,19 +50,73 @@ def split_top_level(source, separator):
     return parts
 
 
+_COLUMN_TYPE_DECLARATION = re.compile(r"\\newcolumntype(?![A-Za-z])")
+_COLUMN_PARAMETER = re.compile(r"#([1-9])")
+
+
+def _read_column_types(source, aliases):
+    """Collect column templates declared before a table."""
+    for match in _COLUMN_TYPE_DECLARATION.finditer(source):
+        try:
+            name, rest = argument(source[match.end():])
+            count, rest = optional(rest)
+            definition, rest = argument(rest)
+            if len(name) == 1 and name.isalpha():
+                aliases[name] = (int(count or 0), definition)
+        except ValueError:
+            continue
+
+
+def _expand_column_types(specification, aliases, seen=frozenset()):
+    """Expand declared column templates, including their required arguments."""
+    if not aliases:
+        return specification
+    result = []
+    while specification:
+        char, specification = specification[0], specification[1:]
+        if char in "@!><pmb":
+            value, specification = argument(specification)
+            result.extend((char, "{", value, "}"))
+        elif char == "*":
+            match = re.match(r"\s*(\d+)", specification)
+            if match:
+                count, specification = match.group(1), specification[match.end():]
+            else:
+                count, specification = argument(specification)
+            repeated, specification = argument(specification)
+            result.extend(("*{", count, "}{", _expand_column_types(repeated, aliases, seen), "}"))
+        elif char in aliases and char not in seen:
+            count, definition = aliases[char]
+            arguments = []
+            for _ in range(count):
+                value, specification = argument(specification)
+                arguments.append(value)
+            definition = _COLUMN_PARAMETER.sub(
+                lambda match: arguments[int(match[1]) - 1]
+                if int(match[1]) <= len(arguments) else match[0], definition)
+            result.append(_expand_column_types(definition, aliases, seen | {char}))
+        else:
+            result.append(char)
+    return "".join(result)
+
+
 def columns(specification, with_math=False):
     """Read standard alignments, paragraph widths, repetitions and X columns."""
     result = []
     math_prefix = ""
+    alignment = None
     while specification:
         char, specification = specification[0], specification[1:]
         if char in "lcrX":
-            result.append(({"l": "left", "c": "center", "r": "right", "X": "left"}[char], "", math_prefix))
+            align = alignment or {"l": "left", "c": "center", "r": "right", "X": "left"}[char]
+            result.append((align, "", math_prefix))
             math_prefix = ""
+            alignment = None
         elif char in "pmb":
             width, specification = argument(specification)
-            result.append(("left", width, math_prefix))
+            result.append((alignment or "left", width, math_prefix))
             math_prefix = ""
+            alignment = None
         elif char == "*":
             match = re.match(r"\s*(\d+)", specification)
             if match:
@@ -78,6 +132,13 @@ def columns(specification, with_math=False):
                     math_prefix = " "
                 if math_prefix and r"\displaystyle" in modifier:
                     math_prefix = r"\displaystyle "
+                alignments = re.findall(r"\\(?:centering|raggedleft|raggedright)\b", modifier)
+                if alignments:
+                    alignment = {
+                        r"\centering": "center",
+                        r"\raggedleft": "right",
+                        r"\raggedright": "left",
+                    }[alignments[-1]]
     return result if with_math else [column[:2] for column in result]
 
 
@@ -164,13 +225,27 @@ class TableNoteMarkerSearcher(core.Searcher):
 class TableSearcher(core.Searcher):
     pattern = re.compile(r"\\begin\{(tabular\*?|tabularx|longtable)\}")
 
+    def __init__(self):
+        super().__init__()
+        self.column_types = {}
+        self.preamble_read = False
+
     def position(self, string):
         match = self.pattern.search(string)
+        # Generic command filters may consume declarations before the table.
+        _read_column_types(string[:match.start()] if match else string, self.column_types)
         return match.start() if match else -1
 
     def split_and_create(self, string, parent):
         match = self.pattern.search(string)
         name = match.group(1)
+        if not self.preamble_read:
+            preamble_types = {}
+            document = parent.search_class(core.Document)
+            _read_column_types(getattr(document, "source_preamble", ""), preamble_types)
+            self.column_types = {**preamble_types, **self.column_types}
+            self.preamble_read = True
+        _read_column_types(string[:match.start()], self.column_types)
         pre, content, post = begin_end_split(string, rf"\begin{{{name}}}", rf"\end{{{name}}}")
         _, content = optional(content)
         width = ""
@@ -178,6 +253,7 @@ class TableSearcher(core.Searcher):
             width, content = argument(content)
         _, content = optional(content)
         specification, content = argument(content)
+        specification = _expand_column_types(specification, self.column_types)
         return pre, Table(content, parent, specification, width), post
 
 

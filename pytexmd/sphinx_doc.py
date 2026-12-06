@@ -54,8 +54,8 @@ def load_config_template() -> str:
 
 
 def standalone_tikz_preamble(source: str) -> tuple[str, str]:
-    """Transfer a small, known-safe subset of standalone font settings."""
-    from .filter.extended import protect_literals
+    """Transfer a small, known-safe subset of standalone settings."""
+    from .filter.extended import argument, protect_literals
 
     source, _ = protect_literals(source, render=False)
     preamble = re.sub(r"(?m)(?<!\\)%[^\n]*", "", source.partition(r"\begin{document}")[0])
@@ -66,12 +66,20 @@ def standalone_tikz_preamble(source: str) -> tuple[str, str]:
     size = sizes[0] if len(sizes) == 1 else "10pt" if not sizes else ""
     result = []
     allowed = {"helvet": {"", "scaled"}, "fontenc": {"T1"},
-               "sansmath": {"", "eulergreek"}}
+               "sansmath": {"", "eulergreek"}, "tikz-3dplot": {""}}
     for match in re.finditer(r"\\usepackage\s*(?:\[([^\]]*)\]\s*)?\{([^{}]*)\}", preamble):
         options = (match.group(1) or "").strip()
-        package = match.group(2).strip()
-        if package in allowed and options in allowed[package]:
-            result.append(r"\usepackage" + ("[" + options + "]" if options else "") + "{" + package + "}")
+        for package in (name.strip() for name in match.group(2).split(",")):
+            if package in allowed and options in allowed[package]:
+                result.append(r"\usepackage" + ("[" + options + "]" if options else "") + "{" + package + "}")
+    for match in re.finditer(r"\\definecolor(?![A-Za-z])", preamble):
+        try:
+            name, rest = argument(preamble[match.end():])
+            model, rest = argument(rest)
+            value, rest = argument(rest)
+        except ValueError:
+            continue
+        result.append(r"\definecolor{" + name + "}{" + model + "}{" + value + "}")
     if re.search(r"\\renewcommand\s*\{?\\familydefault\}?\s*\{\s*\\sfdefault\s*\}", preamble):
         result.append(r"\renewcommand\familydefault{\sfdefault}")
     return size, "\n".join(result)
@@ -87,6 +95,7 @@ def create_config_file(
     bibtex_reference_style: str = "label",
     tikz_source_preamble: str = "",
     tikz_source_size: str = "",
+    tikz_additional_files: list = None,
 ) -> None:
     """Create the Sphinx ``conf.py`` in the source directory."""
     try:
@@ -102,6 +111,7 @@ def create_config_file(
             .replace("XXBIBTEXREFERENCESTYLEXX", repr(bibtex_reference_style))
             .replace("XXTIKZSOURCEPREAMBLEXX", repr(tikz_source_preamble))
             .replace("XXTIKZSOURCESIZEXX", repr(tikz_source_size))
+            .replace("XXTIKZADDITIONALFILESXX", repr(tikz_additional_files or []))
             .replace(
                 "XXMATHJAXMACROSXX",
                 pformat(

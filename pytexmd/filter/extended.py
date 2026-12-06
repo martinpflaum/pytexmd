@@ -177,12 +177,14 @@ def protect_literals(source, render=True):
     protected = LiteralStore()
     prefix = "PYTEXMDLITERAL" + uuid4().hex.upper()
     pattern = re.compile(
-        r"(?m)(?<!\\)%[^\n]*|\\begin\{(verbatim\*?|Verbatim\*?|lstlisting|minted|tikzpicture|tikzcd|tikzfadingfrompicture|forest|picture|diagram)\}"
+        r"(?m)(?<!\\)%[^\n]*|\\begin\{(verbatim\*?|Verbatim\*?|lstlisting|minted|filecontents\*?|tikzpicture|tikzcd|tikzfadingfrompicture|forest|picture|diagram)\}"
         r"|\\verb\*?(?![A-Za-z])|\\(?:tikz|xymatrix)(?![A-Za-z])|\\texttt(?![A-Za-z])"
         r"|\\(?:href|url)(?![A-Za-z])"
-        + (r"|\\pgfmathdeclarefunction(?![A-Za-z])" if render else ""))
+        + (r"|\\(?:pgfmathdeclarefunction|tdplotsetmaincoords|pagecolor)(?![A-Za-z])" if render else ""))
     drawings = {}
     pgf_functions = {}
+    drawing_declarations = {}
+    data_files = {}
     output = []
     while match := pattern.search(source):
         output.append(source[:match.start()])
@@ -204,7 +206,11 @@ def protect_literals(source, render=True):
         if env:
             options = ""
             language = ""
-            if env in ("minted", "lstlisting", "Verbatim", "Verbatim*"):
+            data_filename = None
+            if env.startswith("filecontents"):
+                _, rest = optional(rest)
+                data_filename, rest = argument(rest)
+            elif env in ("minted", "lstlisting", "Verbatim", "Verbatim*"):
                 options, rest = optional(rest)
                 if env == "minted":
                     language, rest = argument(rest)
@@ -227,7 +233,9 @@ def protect_literals(source, render=True):
                     raise ValueError(f"Missing {end}")
             else:
                 content, source = rest.split(end, 1)
-            if env == "diagram":
+            if env.startswith("filecontents"):
+                rendered = original[:len(original) - len(source)]
+            elif env == "diagram":
                 converted_source = _legacy_square_diagram(content)
                 if converted_source is None:
                     output.append(original[:len(original) - len(source)])
@@ -243,9 +251,12 @@ def protect_literals(source, render=True):
                 rendered = "\n\n```{tikz}\n\n" + content + "\n```\n\n"
             else:
                 rendered = code_block(content, language)
-        elif match.group() == r"\pgfmathdeclarefunction":
+        elif match.group() in (r"\pgfmathdeclarefunction", r"\tdplotsetmaincoords", r"\pagecolor"):
             try:
-                for _ in range(3):
+                if match.group() == r"\pagecolor":
+                    _, rest = optional(rest)
+                for _ in range(3 if match.group() == r"\pgfmathdeclarefunction"
+                               else 2 if match.group() == r"\tdplotsetmaincoords" else 1):
                     _, rest = argument(rest)
             except ValueError:
                 output.append(match.group())
@@ -299,21 +310,35 @@ def protect_literals(source, render=True):
         protected[token] = rendered if render else original[:len(original) - len(source)]
         if match.group() == r"\pgfmathdeclarefunction":
             pgf_functions[token] = rendered
+        elif match.group() in (r"\tdplotsetmaincoords", r"\pagecolor"):
+            drawing_declarations[token] = rendered
+        if env and env.startswith("filecontents"):
+            data_files[token] = (data_filename, rendered)
         if (env and (env.startswith("tikz") or env in {"picture", "diagram", "forest"})) or match.group() in (r"\tikz", r"\xymatrix"):
             drawings[token] = converted_source or original[:len(original) - len(source)]
         output.append(token)
     output.append(source)
     tokenized = "".join(output)
+    protected.drawings = drawings
     if render:
-        libraries, styles, forest_styles, commands = [], list(pgf_functions.values()), [], {}
+        libraries = []
+        styles = [*pgf_functions.values(), *drawing_declarations.values()]
+        forest_styles, xy_styles, commands = [], [], {}
         if drawings:
-            for token in pgf_functions:
+            for token in (*pgf_functions, *drawing_declarations, *data_files):
                 protected[token] = ""
         # Read configuration only outside code, comments, and drawing bodies.
         clean = re.sub(r"(?m)(?<!\\)%[^\n]*", "", tokenized)
-        declarations = {"newcommand", "renewcommand", "providecommand"}
-        for match in re.finditer(r"\\(usetikzlibrary|tikzset|tikzstyle|pgfplotsset|pgfkeys|forestset|newcommand|renewcommand|providecommand)(?![A-Za-z])", clean):
+        declarations = {"newcommand", "renewcommand", "providecommand", "def"}
+        for match in re.finditer(r"\\(usetikzlibrary|tikzset|tikzstyle|pgfplotsset|pgfkeys|forestset|newcommand|renewcommand|providecommand|def|xyoption|Use[A-Za-z]*Twocells)(?![A-Za-z])", clean):
             rest = clean[match.end():].lstrip()
+            if match.group(1) == "xyoption":
+                value, rest = argument(rest)
+                xy_styles.append(r"\xyoption{" + value + "}")
+                continue
+            if re.fullmatch(r"Use[A-Za-z]*Twocells", match.group(1)):
+                xy_styles.append(match.group())
+                continue
             if match.group(1) == "tikzstyle":
                 name, rest = argument(rest)
                 rest = rest.lstrip()
@@ -334,9 +359,17 @@ def protect_literals(source, render=True):
             if match.group(1) == "usetikzlibrary":
                 libraries.extend(x.strip() for x in value.split(","))
             elif match.group(1) in declarations:
-                _, rest = optional(rest)
-                _, rest = optional(rest)
-                _, rest = argument(rest)
+                if match.group(1) == "def":
+                    # TeX's parameter text is everything before the balanced
+                    # replacement body, not a newcommand-style argument count.
+                    opening = re.search(r"(?<!\\)\{", rest)
+                    if opening is None:
+                        continue
+                    _, rest = argument(rest[opening.start():])
+                else:
+                    _, rest = optional(rest)
+                    _, rest = optional(rest)
+                    _, rest = argument(rest)
                 if "@" not in value:
                     definition = clean[match.start():len(clean) - len(rest)]
                     if match.group(1) == "renewcommand":
@@ -347,11 +380,13 @@ def protect_literals(source, render=True):
             elif match.group(1) != "pgfkeys" or re.match(r"\s*/pgf/number format(?:/|\s*[,=]|\s*$)", value):
                 styles.append("\\" + match.group(1) + "{" + value + "}")
         libs = "\n:libs: " + ", ".join(dict.fromkeys(libraries)) if libraries else ""
-        protected.drawings = drawings
         protected.libraries = libs
         command_token = re.compile(r"\\[A-Za-z@]+")
         for token, original in drawings.items():
-            drawing_styles = styles + (forest_styles if r"\begin{forest}" in original else [])
+            embedded_data = [raw for filename, raw in data_files.values() if filename in original]
+            drawing_styles = (embedded_data + styles
+                              + (xy_styles if r"\xymatrix" in original else [])
+                              + (forest_styles if r"\begin{forest}" in original else []))
             pending = command_token.findall(original + "\n".join(drawing_styles))
             needed = set()
             while pending:

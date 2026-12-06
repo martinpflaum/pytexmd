@@ -1,5 +1,9 @@
 :root {
   color-scheme: light;
+  --pytexmd-nav-font-size: .88rem;
+  --pytexmd-nav-title-size: 1.08rem;
+  --pytexmd-nav-theme-size: .76rem;
+  --pytexmd-nav-line-height: 1.5;
   --paper: #edf1f5;
   --ink: #29333e;
   --muted: #627080;
@@ -91,6 +95,7 @@ a:focus-visible, button:focus-visible {
   padding: .65rem 1.5rem;
   background: var(--header);
   border-bottom: 1px solid var(--line);
+  line-height: var(--pytexmd-nav-line-height);
   backdrop-filter: blur(20px) saturate(135%);
   -webkit-backdrop-filter: blur(20px) saturate(135%);
 }
@@ -105,12 +110,12 @@ a:focus-visible, button:focus-visible {
 }
 .wordmark {
   color: var(--ink);
-  font-size: 1.08rem;
+  font-size: var(--pytexmd-nav-title-size);
   font-weight: 720;
   letter-spacing: -.02em;
 }
 .top-nav-links { display: flex; align-items: center; gap: 1.35rem; }
-.top-nav-links > a { color: var(--muted); font-size: .88rem; font-weight: 550; }
+.top-nav-links > a { color: var(--muted); font-size: var(--pytexmd-nav-font-size); font-weight: 550; }
 .top-nav-links > a:hover { color: var(--accent); }
 .theme-toggle {
   padding: .35rem .75rem;
@@ -118,7 +123,7 @@ a:focus-visible, button:focus-visible {
   border-radius: 999px;
   background: var(--card);
   color: var(--muted);
-  font: 550 .76rem/1.2 system-ui, sans-serif;
+  font: 550 var(--pytexmd-nav-theme-size)/1.2 system-ui, sans-serif;
   cursor: pointer;
 }
 .theme-toggle:hover { border-color: var(--accent-bright); color: var(--accent); }

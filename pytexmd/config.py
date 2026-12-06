@@ -14,6 +14,8 @@ DEFAULT_MATHJAX_MACROS = {
     "mathbbm": [r"\mathbb{#1}", 1],
     "mathds": [r"\mathbb{#1}", 1],
     "mathboondoxcal": [r"\mathscr{#1}", 1],
+    "textsc": [r"\mathrm{#1}", 1],
+    "textsf": [r"\mathsf{#1}", 1],
     "widebar": [r"\overline{#1}", 1],
     "widecheck": [r"\check{#1}", 1],
     "vcentcolon": r"\mathrel{:}",

@@ -107,6 +107,7 @@ def string_to_tree(string: str, *, latex_numbering: bool = False, mathjax_macros
     number_within_equation = text.get_number_within_equation(string)
     
     pre_docmuent,document,post_document = text.Document.split_and_create(string,None)
+    document.source_preamble = original_preamble
     document.literals = literals
     document.latex_numbering = latex_numbering
     document.label_registry = core.LabelRegistry()

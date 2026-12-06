@@ -318,6 +318,11 @@ class EnumerationItem(Element):
         term = self.children[0].to_string().strip()
         if re.fullmatch(r"\d+[.)]", term):
             term = term[:-1] + "\\" + term[-1]
+        elif re.fullmatch(r"\([A-Za-z]+\)", term):
+            # MyST's replacements extension turns (c), (r), and (tm) into
+            # copyright, registered, and trademark symbols. Escape the closing
+            # parenthesis so the original enumeration label is preserved.
+            term = term[:-1] + r"\)"
         out += term + "\n: "
          
         tmp = self.children[1].to_string().strip()

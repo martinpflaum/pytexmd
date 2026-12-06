@@ -47,7 +47,7 @@ class SphinxLayoutTests(unittest.TestCase):
                 self.assertEqual(build_main(["-b", "html", str(source), str(root / "build")]), 0)
             html = (root / "build" / "index.html").read_text(encoding="utf-8")
             self.assertIn('width="50%"', html)
-            self.assertIn('srcset="_images/tikz-test.png 4.166666666666667x"', html)
+            self.assertIn('srcset="_images/tikz-test.png 3.4722222222222223x"', html)
 
     def test_config_uses_supplied_mathjax_macros(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -77,9 +77,10 @@ class SphinxLayoutTests(unittest.TestCase):
             self.assertEqual(
                 ast.literal_eval(assignment.value)["tex"]["macros"], macros
             )
-            self.assertEqual(
-                ast.literal_eval(assignment.value)["tex"]["tags"], "ams"
-            )
+            config = ast.literal_eval(assignment.value)
+            self.assertEqual(config["tex"]["tags"], "ams")
+            self.assertIn("[tex]/mathtools", config["loader"]["load"])
+            self.assertIn("mathtools", config["tex"]["packages"]["[+]"])
 
     def test_older_config_is_migrated_without_overriding_explicit_tag_mode(self):
         with tempfile.TemporaryDirectory() as directory:

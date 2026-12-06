@@ -95,10 +95,12 @@ def process_file(
     external_labels = load_external_labels(file_string, input_file, external_label_file, external_url_template)
     create_sphinx_documentation(output_folder,project_name,author,version)
     source_folder = os.path.join(output_folder, "source")
-    from .filter.assets import copy_graphics, render_pdf_tex
+    from .filter.assets import copy_graphics, copy_tikz_graphics, render_pdf_tex
     file_string = render_pdf_tex(file_string, input_file, source_folder,
                                  allow_pdf_tex_compile=allow_pdf_tex_compile)
     file_string = copy_graphics(file_string, input_file, source_folder, latex_content.image_files)
+    tikz_additional_files = copy_tikz_graphics(
+        file_string, input_file, source_folder, latex_content.image_files)
 
     # Copy every .bib file found in the project directly to the Sphinx
     # source folder. For .bbl files (compiled bibliography output), convert
@@ -153,5 +155,6 @@ def process_file(
                         mathjax_macros=mathjax_macros,
                         tikz_source_preamble=tikz_preamble,
                         tikz_source_size=tikz_size,
+                        tikz_additional_files=tikz_additional_files,
                         bibtex_reference_style=sections.get("bibliography_reference_style", "label"))
     #make_html(output_folder)

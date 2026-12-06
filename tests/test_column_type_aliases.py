@@ -64,6 +64,23 @@ def test_normal_alias_chain_and_cycle():
 
 
 class ColumnTypeAliasTests(unittest.TestCase):
+    def test_parameterized_aliases_in_tabular_star(self):
+        source = r"""\newcolumntype{L}[1]{>{\raggedright\let\newline\\\arraybackslash\hspace{0pt}}m{#1}}
+\newcolumntype{C}[1]{>{\centering\let\newline\\\arraybackslash\hspace{0pt}}m{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\let\newline\\\arraybackslash\hspace{0pt}}m{#1}}
+\begin{document}
+\begin{tabular*}{\textwidth}{|L{2.5cm}|L{14.2cm}@{}|C{3cm}|R{4cm}|}
+Left & Wide & Center & Right \\
+\end{tabular*}
+\end{document}"""
+        output = string_to_tree(source).to_string()
+        self.assertIn('style="text-align: left; width: 2.5cm"', output)
+        self.assertIn('style="text-align: left; width: 14.2cm"', output)
+        self.assertIn('style="text-align: center; width: 3cm"', output)
+        self.assertIn('style="text-align: right; width: 4cm"', output)
+        for text in ("Left", "Wide", "Center", "Right"):
+            self.assertIn(text, output)
+
     test_column_alias_preserves_math_and_braces = staticmethod(test_column_alias_preserves_math_and_braces)
     test_aliases_are_sequential_and_do_not_expand_modifier_arguments = staticmethod(test_aliases_are_sequential_and_do_not_expand_modifier_arguments)
     test_parameterized_alias_is_not_expanded = staticmethod(test_parameterized_alias_is_not_expanded)

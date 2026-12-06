@@ -57,6 +57,34 @@ class ExtendedFilterTests(unittest.TestCase):
         self.assertIn("\\providecommand{\\diagramlabel}{}\n"
                       "\\renewcommand{\\diagramlabel}{Label}", rendered)
 
+    def test_tikz_def_setup_preserves_dependencies_and_parameter_text(self):
+        source = (r"\def\objectname{Ob}"
+                  r"\def\Ob{\mathop{\mathrm{\objectname}}\nolimits}"
+                  r"\def\pair#1#2{#1\to#2}"
+                  r"\def\Unused{wrong}"
+                  r"\begin{document}$\xymatrix{\Ob(A)\ar[r]^{\pair{f}{g}}&B}$"
+                  r"\end{document}")
+        output = string_to_tree(source).to_string()
+        for definition in (r"\def\objectname{Ob}",
+                           r"\def\Ob{\mathop{\mathrm{\objectname}}\nolimits}",
+                           r"\def\pair#1#2{#1\to#2}"):
+            self.assertIn(definition, output)
+            self.assertLess(output.index(definition), output.index(r"\begin{tikzpicture}"))
+        self.assertNotIn("Unused", output)
+
+    def test_xy_options_and_twocell_activation_are_scoped_to_xy_drawings(self):
+        source = (r"\xyoption{2cell}\UseAllTwocells"
+                  r"\begin{document}$\xymatrix{A\rrtwocell^f_g{\alpha}&B}$"
+                  r"\begin{tikzpicture}\draw (0,0)--(1,1);\end{tikzpicture}"
+                  r"\end{document}")
+        _, xy, ordinary = string_to_tree(source).to_string().split("```{tikz}")
+        for setup in (r"\xyoption{2cell}", r"\UseAllTwocells"):
+            self.assertIn(setup, xy)
+            self.assertLess(xy.index(setup), xy.index(r"\begin{tikzpicture}"))
+            self.assertNotIn(setup, ordinary)
+        self.assertLess(xy.index(r"\xyoption{2cell}"), xy.index(r"\UseAllTwocells"))
+        self.assertIn(r"\rrtwocell^f_g{\alpha}", xy)
+
     def setUp(self):
         core.USED_LABELS.clear()
         core.LABEL_TO_LABEL_TYPE.clear()
@@ -255,6 +283,36 @@ A & B \\\end{longtable}
 \begin{document}\begin{tikzpicture}\node[vertex] {A};\end{tikzpicture}\end{document}""").to_string()
         self.assertIn(r"\tikzstyle{vertex}=[draw, fill={red!15}, label={[above]hello}]", output)
         self.assertIn(r"\node[vertex]", output)
+
+    def test_tikz_3d_coordinates_and_page_color_are_drawing_setup(self):
+        output = string_to_tree(r"""\tdplotsetmaincoords{60}{120}
+\begin{document}\pagecolor{black}
+\begin{tikzpicture}[tdplot_main_coords]\tdplotsetcoord{P}{.8}{55}{60};\end{tikzpicture}
+\end{document}""").to_string()
+        outside, drawing = output.split("```{tikz}", 1)
+        self.assertNotIn("tdplotsetmaincoords", outside)
+        self.assertNotIn("pagecolor", outside)
+        for setup in (r"\tdplotsetmaincoords{60}{120}", r"\pagecolor{black}"):
+            self.assertIn(setup, drawing)
+            self.assertLess(drawing.index(setup), drawing.index(r"\begin{tikzpicture}"))
+        self.assertNotIn("tdplotsetmaincoords60120", output)
+        self.assertNotIn("pagecolorblack", output)
+
+    def test_filecontents_is_embedded_in_only_the_drawing_that_uses_it(self):
+        output = string_to_tree("""\\begin{filecontents}{speed1.data}
+1\t42.61
+2   45.43
+\\end{filecontents}
+\\begin{document}
+\\begin{tikzpicture}\\addplot file {speed1.data};\\end{tikzpicture}
+\\begin{tikzpicture}\\draw (0,0)--(1,1);\\end{tikzpicture}
+\\end{document}""").to_string()
+        outside, *drawings = output.split("```{tikz}")
+        self.assertEqual(len(drawings), 2)
+        self.assertNotIn("filecontents", outside)
+        self.assertIn("\\begin{filecontents}{speed1.data}\n1\t42.61\n2   45.43\n\\end{filecontents}", drawings[0])
+        self.assertLess(drawings[0].index("\\begin{filecontents}"), drawings[0].index("\\begin{tikzpicture}"))
+        self.assertNotIn("filecontents", drawings[1])
 
     def test_diagrams_inside_display_math_and_literal_configuration(self):
         output = self.convert(r"""

@@ -31,3 +31,4 @@ examples/tex/
 .vscode/
 uv.lock
 /librimath/
+tmp_tests/
