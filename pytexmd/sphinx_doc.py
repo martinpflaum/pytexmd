@@ -10,17 +10,7 @@ from typing import Optional
 from sphinx.cmd.build import main as sphinx_build
 from sphinx.cmd.quickstart import main as sphinx_quickstart
 
-
-DEFAULT_MATHJAX_MACROS = {
-    "ltortoise": r"\unicode{x3014}",
-    "rtortoise": r"\unicode{x3015}",
-    "ltsbrak": [r"\mathopen{\ltortoise\mspace{1mu}}", 0],
-    "rtsbrak": [r"\mathopen{\mspace{1mu}\rtortoise}", 0],
-    "mathbbm": [r"\mathbb{#1}", 1],
-    "widebar": [r"\overline{#1}", 1],
-    "C": r"\mathbb{C}",
-    "H": r"\mathbb{H}",
-}
+from .config import DEFAULT_MATHJAX_MACROS
 _MATHJAX_TAGS_MARKER = "# PyTeXmd manual equation tags"
 
 
@@ -69,6 +59,7 @@ def create_config_file(
     version: str,
     bib_filenames: list = None,
     mathjax_macros: dict = None,
+    bibtex_reference_style: str = "label",
 ) -> None:
     """Create the Sphinx ``conf.py`` in the source directory."""
     try:
@@ -81,6 +72,7 @@ def create_config_file(
             .replace("XXPROJECTXX", repr(project_name))
             .replace("XXAUTHORSXX", repr(author))
             .replace("XXRELEASEXX", repr(version))
+            .replace("XXBIBTEXREFERENCESTYLEXX", repr(bibtex_reference_style))
             .replace(
                 "XXMATHJAXMACROSXX",
                 pformat(
@@ -92,7 +84,7 @@ def create_config_file(
             )
         )
 
-        bib_list = bib_filenames if bib_filenames else ["references.bib"]
+        bib_list = bib_filenames if bib_filenames is not None else ["references.bib"]
         config_content = config_content.replace(
             "bibtex_bibfiles = ['references.bib']",
             f"bibtex_bibfiles = {bib_list!r}",

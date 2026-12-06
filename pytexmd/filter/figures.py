@@ -75,11 +75,18 @@ class FloatLabelSearcher(Searcher):
 
     def split_and_create(self, string, parent):
         from .core import RawText
+        from .text import ParaElement, TheoremElement
+
         pre, rest = string.split(r"\label", 1)
         label, post = split_on_first_brace(rest)
         owner = parent.search_class(FloatElement)
+        statement = parent.search_on_func(lambda node: isinstance(node, (ParaElement, TheoremElement)))
+        if owner is None and statement is not None:
+            target = label_call(label, LabelType.SECTION_LIKE, owner=parent)
+            statement.body_labels.append(target)
+            return pre, RawText("", parent), post
         title = owner.kind if owner is not None else "reference"
-        target = label_call(label, LabelType.FLOAT, title)
+        target = label_call(label, LabelType.FLOAT, title, owner=parent)
         parent.search_class(Document).label_owners[target] = owner
         return pre, RawText(f"\n\n({target})=\n", parent), post
 

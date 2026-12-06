@@ -29,6 +29,7 @@ __all__ = [
 
 from enum import Enum
 import os
+import re
 
 
 
@@ -45,19 +46,31 @@ LABEL_TYPE_TO_STR_FUNCS = {
     LabelType.FLOAT: lambda label_name, rename: f"[{rename}](#{label_name})",
     LabelType.REF: lambda label_name,rename: "{ref}"+f"`{label_name}`",
     LabelType.NUMREF: lambda label_name,rename: "{numref}"+f"`{label_name}`",
-    LabelType.SECTION_LIKE: lambda label_name,rename: "{ref}"+f"`{label_name}`",
+    LabelType.SECTION_LIKE: lambda label_name, rename: (
+        f"[{rename}](#{label_name})" if rename else f"{{ref}}`{label_name}`"
+    ),
     LabelType.DOC: lambda label_name,rename: "{doc}"+f"`{label_name}`",
     LabelType.EQ: lambda label_name,rename: (
         f"[({rename})](#{label_name})" if rename else f"[equation](#{label_name})"
     ),
     LabelType.NUMREF: lambda label_name,rename: "{numref}"+f"`{label_name}`",
-    LabelType.ENUMERATION_ITEM:  lambda label_name,rename: "{ref}"+f"`{label_name}`",#lambda label_name,rename: f"[{rename}](#{label_name})",
+    LabelType.ENUMERATION_ITEM: lambda label_name, rename: (
+        f"[{rename}](#{label_name})" if rename else f"{{ref}}`{label_name}`"
+    ),
 }
-LABEL_TO_LABEL_TYPE = {}
+class LabelRegistry:
+    def __init__(self):
+        self.types = {}
+        self.names = {}
+        self.used = []
+        self.targets = {}
+        self.folded_targets = set()
 
-LABEL_TO_RENAME = {}
 
-USED_LABELS = []
+_LEGACY_LABELS = LabelRegistry()
+LABEL_TO_LABEL_TYPE = _LEGACY_LABELS.types
+LABEL_TO_RENAME = _LEGACY_LABELS.names
+USED_LABELS = _LEGACY_LABELS.used
 
 SECTION_LIKE_COMMANDS = [
     "\\part",
@@ -113,39 +126,46 @@ def raw_label_func(label:str,idx:int)->str:
     else:
         return label + "_" + str(idx)
     
-def label_call(org: str,label_type:LabelType,rename:str="") -> str:
-    global USED_LABELS
-    label = raw_label_func(org,0)
-    if label not in USED_LABELS:
-        USED_LABELS.append(label)
-        LABEL_TO_LABEL_TYPE[label] = label_type
-        LABEL_TO_RENAME[label] = rename
-        return label
-    else:
-        k = 1
-        while True:
-            new_label = raw_label_func(org,k)
-            if new_label not in USED_LABELS:
-                USED_LABELS.append(new_label)
-                LABEL_TO_LABEL_TYPE[new_label] = label_type
-                LABEL_TO_RENAME[new_label] = rename
-                return new_label
-            k = k + 1
+def labels_for(owner=None):
+    document = owner.search_class(Document) if owner is not None else None
+    return document.label_registry if document is not None and document.label_registry else _LEGACY_LABELS
 
-def ref_call(org: str) -> str:
-    global USED_LABELS
-    k = 0
-    while True:
-        new_label = raw_label_func(org,k)
 
-        if new_label not in USED_LABELS:
-            out = raw_label_func(org,k-1)
-            if out not in LABEL_TO_LABEL_TYPE:
-                print("WARNING: ref_call called on label that was not defined before: " + out)
-                return "ERROR_UNDEFINED_LABEL_" + out
-            else:
-                return LABEL_TYPE_TO_STR_FUNCS[LABEL_TO_LABEL_TYPE[out]](out,LABEL_TO_RENAME[out])
-        k = k + 1
+def label_call(org: str, label_type: LabelType, rename: str = "", *, owner=None) -> str:
+    labels = labels_for(owner)
+    if not labels.types:
+        labels.targets.clear()
+        labels.folded_targets.clear()
+    index = 0
+    while raw_label_func(org, index).casefold() in labels.folded_targets:
+        index += 1
+    label = raw_label_func(org, index)
+    labels.used.append(label)
+    labels.types[label] = label_type
+    labels.names[label] = rename
+    labels.targets.setdefault(org, []).append(label)
+    labels.folded_targets.add(label.casefold())
+    return label
+
+
+def lookup_label(org, owner=None):
+    labels = labels_for(owner)
+    for target in reversed(labels.targets.get(org, [])):
+        if target in labels.types:
+            return target
+    index = 0
+    while raw_label_func(org, index) in labels.types:
+        index += 1
+    return raw_label_func(org, index - 1) if index else None
+
+
+def ref_call(org: str, *, owner=None) -> str:
+    label = lookup_label(org, owner)
+    if label is None:
+        print(f"WARNING: unresolved LaTeX reference: {org}")
+        return "??"
+    labels = labels_for(owner)
+    return LABEL_TYPE_TO_STR_FUNCS[labels.types[label]](label, labels.names[label])
         
 from typing import List, Optional, Tuple, Union, Callable,NamedTuple
 from . import splitting
@@ -485,7 +505,8 @@ class Element():
                 return False
             out = False
             for child in self.children:
-                out = out or child._process_children(all_classes)
+                if child._process_children(all_classes):
+                    out = True
             return out
 
     def to_string(self) -> str:
@@ -579,7 +600,7 @@ def find_nearest_classes(string: str, all_classes: List[Element]) -> List[Elemen
         >>> find_nearest_classes("abcxdef", [Dummy])
         [Dummy]
     """
-    min_distance = 99999
+    min_distance = len(string) + 1
     out = []
     for elem in all_classes:
         dist = elem.position(string)
@@ -683,12 +704,14 @@ class SectionLike(StructureMaker):
         if modifiable_content.startswith("\\label"):
             pre,content,post = splitting.begin_end_split(modifiable_content,"\\label{","}")
             modifiable_content = post.lstrip().rstrip()
-            self.label = label_call(content,LabelType.SECTION_LIKE)
+            self.label = label_call(content, LabelType.SECTION_LIKE, owner=parent)
             
         super().__init__(modifiable_content,parent)
         self.name = name
         self.command_name = command_name
         self.current_number = 0
+        self.number = ""
+        self.nav_heading = False
 
     def is_numbered(self):
         return not "*" in self.command_name
@@ -710,24 +733,28 @@ class SectionLike(StructureMaker):
         begin_comment = self.get_begin_comment()
         end_comment = self.get_end_comment()
 
-        if self.label is not None:
-            pre = "\n("+self.label+")=\n"+ SECTION_LIKE_COMMANDS_TO_BEGIN[self.command_name] + self.name.strip() + SECTION_LIKE_COMMANDS_TO_END[self.command_name] + "\n"
-        else:
-            pre = "\n"+ SECTION_LIKE_COMMANDS_TO_BEGIN[self.command_name] + self.name.strip() + SECTION_LIKE_COMMANDS_TO_END[self.command_name] + "\n"
+        pre = self.render_heading()
         out = ""
         for child in self.children:
             out += child.to_string()
+        if self.nav_heading and self.name.casefold() == "table of contents" and not out.strip():
+            return ""
         
         out = comment +begin_comment+ pre + out.lstrip() + end_comment +"\n"
         
         return out
     
-    def get_content(self)->str:
-        
+    def render_heading(self):
+        prefix = f"{self.number} " if self.number else ""
+        start = "\n"
         if self.label is not None:
-            pre = "\n("+self.label+")=\n"+ SECTION_LIKE_COMMANDS_TO_BEGIN[self.command_name] + self.name.strip() + SECTION_LIKE_COMMANDS_TO_END[self.command_name] + "\n"
-        else:
-            pre = "\n"+ SECTION_LIKE_COMMANDS_TO_BEGIN[self.command_name] + self.name.strip() + SECTION_LIKE_COMMANDS_TO_END[self.command_name] + "\n"
+            start += f"({self.label})=\n"
+        command = self.command_name.rstrip("*") if self.nav_heading else self.command_name
+        return (start + SECTION_LIKE_COMMANDS_TO_BEGIN[command] + prefix
+                + self.name.strip() + SECTION_LIKE_COMMANDS_TO_END[command] + "\n\n")
+
+    def get_content(self)->str:
+        pre = self.render_heading()
     
         out = ""
         for child in self.children:
@@ -765,56 +792,36 @@ class SectionLikeSearcher(Searcher):
         """
         super().__init__()
         self.command_name = command_name
+        self.pattern = re.compile(re.escape(command_name) + r"\s*(?=[{\[])")
+        self.boundary = re.compile(re.escape(command_name.rstrip("*")) + r"\*?\s*(?=[{\[])")
         
     
     def position(self, string: str) -> int:
-        pos_brace = splitting.position_of(string, self.command_name + "{" , False)
-        pos_opt   = splitting.position_of(string, self.command_name + "[", False)
-        positions = [p for p in (pos_brace, pos_opt) if p != -1]
-        return min(positions) if positions else -1
+        match = self.pattern.search(string)
+        return match.start() if match else -1
     
     def split_and_create(self,input: str, parent: Element) -> Tuple[str, Element, str]:
-        #TODO HANDLE NESTED SECTIONS AKA LEVEL DEPENDENCIES!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-        
-        pre,content = splitting.split_on_next(input,self.command_name)
+        match = self.pattern.search(input)
+        pre, content = input[:match.start()], input[match.end():]
         # Discard optional short-title argument, e.g. \section[short]{long title}
         opt = splitting.split_rename(content)
         if opt is not None:
             _, content = opt
         name,content = splitting.split_on_first_brace(content)
-        if self.command_name + "{" in content or self.command_name + "[" in content:
-            # Find whichever form of the next same-level section comes first
-            pos_brace = content.find(self.command_name + "{")
-            pos_opt   = content.find(self.command_name + "[")
-            positions = [p for p in (pos_brace, pos_opt) if p != -1]
-            split_at  = min(positions) if positions else -1
-            if split_at != -1:
-                content_default = content[:split_at]
-                post_default    = content[split_at:]
-            else:
-                content_default = content
-                post_default    = ""
-        else:
-            content_default = content
-            post_default = ""
-        
-        if r"\backmatter" in content_default:
-            content_backmatter,post_backmatter = splitting.split_on_next(content,r"\backmatter",False)
-            post_backmatter = r"\backmatter" + post_backmatter
-        
-            content = content_backmatter
-            post = post_backmatter
-        else:
-            content = content_default
-            post = post_default
+        boundary = self.boundary.search(content)
+        split_at = boundary.start() if boundary else len(content)
+        backmatter = splitting.position_of(content, r"\backmatter")
+        if backmatter != -1:
+            split_at = min(split_at, backmatter)
+        content, post = content[:split_at], content[split_at:]
         if name == "":
             return pre,Undefined(content,parent),post
         return pre,SectionLike(content,parent,self.command_name,name),post
 
-def get_section_like_filters_top_lvl() -> List[Searcher]:
+def get_section_like_filters_top_lvl(handle_backmatter=True) -> List[Searcher]:
     out = []
     for command in SECTION_LIKE_COMMANDS:
-        if command == "\\part":
+        if command == "\\part" and handle_backmatter:
             out.append([SectionLikeSearcher(command),SectionLikeSearcher(command+"*"),BackMatter()])
         else:
             out.append([SectionLikeSearcher(command),SectionLikeSearcher(command+"*")])
@@ -829,6 +836,13 @@ class Document(StructureMaker):
         self.footnote_counter = 0
         self.footnotes = []
         self.label_owners = {}
+        self.title_metadata = {}
+        self.label_registry = None
+        self.bibliography_style = ""
+        self.bibliography_show_all = False
+        self.available_citation_keys = None
+        self.missing_citations = set()
+        self.enumeration_next_values = {}
         
 
     @staticmethod

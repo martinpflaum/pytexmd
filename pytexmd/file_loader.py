@@ -39,6 +39,15 @@ IMAGE_EXTENSIONS = (
     ".eps",
 )
 INPUT_PATTERN = r"\\input\{([^}]+)\}"
+_SOURCE_DIRECTIVES = regex.compile(
+    r"(?:\\begin\{(?P<literal>verbatim\*?|lstlisting|minted)\}.*?\\end\{(?P=literal)\}"
+    r"|\\verb\*?(?P<delimiter>[^\sA-Za-z]).*?(?P=delimiter)"
+    r"|(?<!\\)(?:\\\\)*%[^\n]*"
+    r"|(?<!\\)\\IfFileExists\s*(?P<test>(?&group))\s*(?P<yes>(?&group))\s*(?P<no>(?&group))"
+    r"|(?<!\\)\\(?:input|include)\s*\{(?P<input>[^{}\n]+)\})"
+    r"(?(DEFINE)(?P<group>\{(?:\\[{}%]|%[^\n]*|[^{}%\\]+|\\(?![{}%])|(?&group))*\}))",
+    regex.DOTALL,
+)
 
 class LatexFile(NamedTuple):
     r"""Container for loaded LaTeX project files.
@@ -233,7 +242,7 @@ def load_tex_file(file_name: str, exclude_directories=()) -> LatexFile:
     _image_files = {_basename_key(f): f for f in image_files}
     all_files = {**_tex_files, **_bib_files, **_image_files}
 
-    def input_to_filename(input_name: str) -> str:
+    def input_to_filename(input_name: str, current_file: str) -> str:
         r"""Convert LaTeX input name to absolute filename.
 
         Tries direct relative-path resolution first (handles paths like
@@ -253,56 +262,54 @@ def load_tex_file(file_name: str, exclude_directories=()) -> LatexFile:
         norm = input_name.replace("\\", "/")
 
         # Strategy 1: resolve as a path relative to the project root
-        candidate = os.path.normpath(os.path.join(absolute_folder, norm))
-        if os.path.isfile(candidate):
-            return candidate
-        # Try appending each tex extension (LaTeX omits .tex in \input)
-        for ext in tex_extensions:
-            if os.path.isfile(candidate + ext):
-                return candidate + ext
+        for directory in (os.path.dirname(current_file), absolute_folder):
+            candidate = os.path.normpath(os.path.join(directory, norm))
+            for ext in ("", *tex_extensions):
+                if os.path.isfile(candidate + ext):
+                    return os.path.realpath(candidate + ext)
 
         # Strategy 2: bare-basename dict lookup (legacy fallback)
         bare = remove_extensions(norm.split("/")[-1])
-        if bare in all_files:
-            return all_files[bare]
+        if "/" not in norm:
+            for key in (bare, bare + ".license-text"):
+                if key in _tex_files:
+                    return _tex_files[key]
 
         raise FileNotFoundError(
             f"Cannot resolve \\input{{{input_name}}}: tried '{candidate}' "
             f"and basename key '{bare}' in scanned files."
         )
 
-    def get_input_file(input_name: str) -> str:
-        r"""Get the contents of an input file referenced in LaTeX.
+    _resolved_input_dirs: set[str] = set()
 
-        Args:
-            input_name (str): Name from \input{} command.
+    def expand_inputs(source: str, current_file: str, active: tuple[str, ...]) -> str:
+        def expand(match):
+            if match["test"] is not None:
+                try:
+                    input_to_filename(match["test"][1:-1].strip(), current_file)
+                except FileNotFoundError:
+                    branch = match["no"]
+                else:
+                    branch = match["yes"]
+                return expand_inputs(branch[1:-1], current_file, active)
+            input_name = match["input"]
+            if input_name is None:
+                # Leave comments and code unchanged for the conversion filters.
+                return match[0]
+            try:
+                filename = input_to_filename(input_name.strip(), current_file)
+            except FileNotFoundError as exc:
+                print(f"File not found for input: {input_name} ({exc})")
+                return ""
+            if filename in active:
+                print(f"Skipping cyclic LaTeX input: {filename}")
+                return ""
+            _resolved_input_dirs.add(os.path.dirname(filename))
+            return expand_inputs(load_file(filename), filename, (*active, filename))
 
-        Returns:
-            str: Contents of the input file, or empty string if not found.
-        """
-        try:
-            filename = input_to_filename(input_name)
-            _resolved_input_dirs.add(os.path.dirname(os.path.realpath(filename)))
-            return load_file(filename)
-        except (KeyError, FileNotFoundError) as exc:
-            print(f"File not found for input: {input_name} ({exc})")
-            return ""
-    # Search for \input{filename} patterns in the content
-    _resolved_input_dirs: set = set()
-    input_pattern = INPUT_PATTERN
-    content_old = content
-    done_matches = []
+        return _SOURCE_DIRECTIVES.sub(expand, source)
 
-    while True:
-        matches = regex.findall(input_pattern, content)
-        for match in matches:
-            if match in done_matches:
-                continue
-            content = content.replace(r"\input{"+match+"}", get_input_file(match))
-            done_matches.append(match)
-        if content == content_old:
-            break
-        content_old = content
+    content = expand_inputs(content, file_name, (file_name,))
 
     # Collect .bib files from directories outside the project root that were
     # touched by \input{} resolution (the initial os.walk already covers the

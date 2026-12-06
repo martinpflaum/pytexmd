@@ -1,12 +1,13 @@
 """Text, code, link, note, citation and diagram conversion helpers."""
 
 import re
+import html
 import warnings
 from dataclasses import dataclass
 from uuid import uuid4
 
 from . import core
-from .splitting import begin_end_split, split_on_first_brace
+from .splitting import begin_end_split, outer_list_items, split_on_first_brace
 
 
 class ConversionWarning(UserWarning):
@@ -90,18 +91,63 @@ def code_block(content, language=""):
     return f"\n\n{fence}{language}\n{content.strip(chr(10) + chr(13))}\n{fence}\n\n"
 
 
+class LiteralStore(dict):
+    """Protected text with the original TeX needed to compose drawings."""
+
+    def __init__(self):
+        super().__init__()
+        self.drawings = {}
+        self.setups = {}
+        self.libraries = ""
+
+
+_TAYLOR_ARROW = re.compile(r"\\([rd])To((?:\s*[_^](?:\{[^{}]*\}|\\[A-Za-z]+|[^{}\\\s]))*)")
+_TAYLOR_LABEL = re.compile(r"([_^])(\{[^{}]*\}|\\[A-Za-z]+|[^{}\\\s])")
+
+
+def _legacy_square_diagram(content):
+    """Translate the straight-arrow square form of Taylor's diagram syntax."""
+    from .tables import split_top_level
+
+    rows = [list(map(str.strip, split_top_level(row, "&")))
+            for row in split_top_level(content, r"\\") if row.strip()]
+    if len(rows) != 3 or any(len(row) != 3 for row in rows) or rows[1][1]:
+        return None
+
+    def arrows(cell, direction):
+        if cell == "=":
+            return rf"\ar@{{=}}[{direction}]"
+        matches = list(_TAYLOR_ARROW.finditer(cell))
+        if _TAYLOR_ARROW.sub("", cell).strip() or any(match[1] != direction for match in matches):
+            return None
+        rendered = []
+        for index, match in enumerate(matches):
+            offset = ("@<0.6ex>" if index == 0 else "@<-0.6ex>") if len(matches) == 2 else ""
+            labels = "".join(marker + "{" + value.strip("{}") + "}" for marker, value in _TAYLOR_LABEL.findall(match[2]))
+            rendered.append(rf"\ar{offset}[{direction}]{labels}")
+        return " ".join(rendered)
+
+    top, vertical, bottom = rows
+    right_top, right_bottom = arrows(top[1], "r"), arrows(bottom[1], "r")
+    down_left, down_right = arrows(vertical[0], "d"), arrows(vertical[2], "d")
+    if None in (right_top, right_bottom, down_left, down_right):
+        return None
+    return (r"\xymatrix{" + f"{top[0]} {right_top} {down_left} & {top[2]} {down_right}"
+            + r" \\ " + f"{bottom[0]} {right_bottom} & {bottom[2]}" + "}")
+
+
 def protect_literals(source, render=True):
     """Hide code and drawings before comment stripping and macro expansion.
 
     Return opaque tokens and their already-rendered MyST replacements.
     """
-    protected = {}
+    protected = LiteralStore()
     prefix = "PYTEXMDLITERAL" + uuid4().hex.upper()
     pattern = re.compile(
-        r"(?m)(?<!\\)%[^\n]*|\\begin\{(verbatim\*?|lstlisting|minted|tikzpicture|tikzcd|tikzfadingfrompicture)\}"
-        r"|\\verb\*?(?![A-Za-z])|\\tikz(?![A-Za-z])|\\texttt(?![A-Za-z])"
+        r"(?m)(?<!\\)%[^\n]*|\\begin\{(verbatim\*?|lstlisting|minted|tikzpicture|tikzcd|tikzfadingfrompicture|picture|diagram)\}"
+        r"|\\verb\*?(?![A-Za-z])|\\(?:tikz|xymatrix)(?![A-Za-z])|\\texttt(?![A-Za-z])"
         r"|\\(?:href|url)(?![A-Za-z])")
-    drawings = []
+    drawings = {}
     output = []
     while match := pattern.search(source):
         output.append(source[:match.start()])
@@ -112,13 +158,14 @@ def protect_literals(source, render=True):
         # Text/code commands occurring inside mathematics belong to MathJax.
         math = next((math for math in CommandSearcher.math_pattern.finditer(source)
                      if math.start() <= match.start() < math.end()), None)
-        if math is not None and not match.group(1) and match.group() != r"\tikz":
+        if math is not None and not match.group(1) and match.group() not in (r"\tikz", r"\xymatrix"):
             output.append(source[match.start():math.end()])
             source = source[math.end():]
             continue
         original = source[match.start():]
         rest = source[match.end():]
         env = match.group(1)
+        converted_source = None
         if env:
             options = ""
             language = ""
@@ -133,8 +180,19 @@ def protect_literals(source, render=True):
             if end not in rest:
                 raise ValueError(f"Missing {end}")
             content, source = rest.split(end, 1)
-            if env.startswith("tikz"):
+            if env == "diagram":
+                converted_source = _legacy_square_diagram(content)
+                if converted_source is None:
+                    output.append(original[:len(original) - len(source)])
+                    continue
+                rendered = ("\n\n```{tikz}\n\n"
+                            + r"\begin{tikzpicture}\node[inner sep=0pt]{$" + converted_source
+                            + r"$};\end{tikzpicture}" + "\n```\n\n")
+            elif env.startswith("tikz") or env == "picture":
                 content = rf"\begin{{{env}}}" + content + rf"\end{{{env}}}"
+                if env == "picture":
+                    content = (r"\begin{tikzpicture}\node[inner sep=0pt]{" + content
+                               + r"};\end{tikzpicture}")
                 rendered = "\n\n```{tikz}\n\n" + content + "\n```\n\n"
             else:
                 rendered = code_block(content, language)
@@ -155,6 +213,17 @@ def protect_literals(source, render=True):
         elif match.group() == r"\texttt":
             content, source = argument(rest)
             rendered = code_span(content)
+        elif match.group() == r"\xymatrix":
+            rest = rest.lstrip()
+            options = ""
+            if rest.startswith("@"):
+                option_end = rest.find("{")
+                if option_end >= 0:
+                    options, rest = rest[:option_end].strip(), rest[option_end:]
+            content, source = argument(rest)
+            rendered = ("\n\n```{tikz}\n\n"
+                        + r"\begin{tikzpicture}\node[inner sep=0pt]{$\xymatrix" + options + "{" + content
+                        + r"}$};\end{tikzpicture}" + "\n```\n\n")
         else:
             options, rest = optional(rest)
             if rest.lstrip().startswith("{"):
@@ -168,18 +237,19 @@ def protect_literals(source, render=True):
             rendered = "{tikz}`" + drawing + "`"
         token = prefix + str(len(protected)) + "END"
         protected[token] = rendered if render else original[:len(original) - len(source)]
-        if (env and env.startswith("tikz")) or match.group() == r"\tikz":
-            drawings.append(token)
+        if (env and (env.startswith("tikz") or env in {"picture", "diagram"})) or match.group() in (r"\tikz", r"\xymatrix"):
+            drawings[token] = converted_source or original[:len(original) - len(source)]
         output.append(token)
     output.append(source)
     tokenized = "".join(output)
     if render:
-        libraries, styles = [], []
+        libraries, styles, commands = [], [], {}
         # Read configuration only outside code, comments, and drawing bodies.
         clean = re.sub(r"(?m)(?<!\\)%[^\n]*", "", tokenized)
-        for match in re.finditer(r"\\(usetikzlibrary|tikzset|pgfplotsset|newcommand)(?![A-Za-z])", clean):
+        declarations = {"newcommand", "renewcommand", "providecommand"}
+        for match in re.finditer(r"\\(usetikzlibrary|tikzset|pgfplotsset|newcommand|renewcommand|providecommand)(?![A-Za-z])", clean):
             rest = clean[match.end():].lstrip()
-            if match.group(1) == "newcommand":
+            if match.group(1) in declarations:
                 rest = rest.removeprefix("*").lstrip()
                 command = re.match(r"\\(?:[A-Za-z@]+|.)", rest)
                 if command:
@@ -190,37 +260,82 @@ def protect_literals(source, render=True):
                 value, rest = argument(rest)
             if match.group(1) == "usetikzlibrary":
                 libraries.extend(x.strip() for x in value.split(","))
-            elif match.group(1) == "newcommand":
+            elif match.group(1) in declarations:
                 _, rest = optional(rest)
                 _, rest = optional(rest)
                 _, rest = argument(rest)
-                styles.append(clean[match.start():len(clean) - len(rest)])
+                if "@" not in value:
+                    definition = clean[match.start():len(clean) - len(rest)]
+                    if match.group(1) == "renewcommand":
+                        definition = r"\providecommand{" + value + "}{}\n" + definition
+                    commands[value] = definition
             else:
                 styles.append("\\" + match.group(1) + "{" + value + "}")
         libs = "\n:libs: " + ", ".join(dict.fromkeys(libraries)) if libraries else ""
-        for token in drawings:
+        protected.drawings = drawings
+        protected.libraries = libs
+        command_token = re.compile(r"\\[A-Za-z@]+")
+        for token, original in drawings.items():
+            pending = command_token.findall(original + "\n".join(styles))
+            needed = set()
+            while pending:
+                macro = pending.pop()
+                if macro in commands and macro not in needed:
+                    needed.add(macro)
+                    pending.extend(command_token.findall(commands[macro]))
+            definitions = [*(value for name, value in commands.items() if name in needed), *styles]
+            restored = []
+            for definition in definitions:
+                for key, raw in drawings.items():
+                    definition = definition.replace(key, raw)
+                restored.append(definition)
+            protected.setups[token] = restored
+            setup = "\n".join(restored)
             if "```{tikz}" in protected[token]:
-                protected[token] = protected[token].replace("```{tikz}\n\n", "```{tikz}" + libs + "\n\n" + "\n".join(styles) + "\n", 1)
+                protected[token] = protected[token].replace("```{tikz}\n\n", "```{tikz}" + libs + "\n\n" + setup + "\n", 1)
             else:
-                setup = (r"\usetikzlibrary{" + ",".join(libraries) + "}" if libraries else "") + "".join(styles)
+                setup = (r"\usetikzlibrary{" + ",".join(libraries) + "}" if libraries else "") + setup
                 protected[token] = protected[token].replace("{tikz}`", "{tikz}`" + setup, 1)
     return tokenized, protected
 
 
+class DiagramMath(core.RawText):
+    def __init__(self, content, parent, targets, numberable):
+        super().__init__(content, parent)
+        self.targets = targets
+        self.numberable = numberable
+        self.number = ""
+
+    def to_string(self):
+        if self.number:
+            return self.text.replace("```{tikz}", f"```{{tikz}} ({self.number})", 1)
+        return self.text
+
+
 class DiagramMathSearcher(core.Searcher):
     """Unwrap a standalone protected diagram from a display-math wrapper."""
-    pattern = re.compile(r"(?s)\\begin\{(?P<env>equation\*?|align\*?|displaymath)\}(?P<body>.*?)\\end\{(?P=env)\}"
-                         r"|\\\[(?P<bracket>.*?)\\\]|\$\$(?P<dollar>.*?)\$\$")
+    pattern = re.compile(
+        r"(?s)\\begin\{(?P<env>(?:equation|align|gather|multline)\*?|displaymath)\}"
+        r"(?P<body>.*?)\\end\{(?P=env)\}"
+        r"|(?<!\\)\\\[(?P<bracket>.*?)(?<!\\)\\\]"
+        r"|(?<!\\)\\\((?P<paren>.*?)(?<!\\)\\\)"
+        r"|(?<!\\)\$\$(?P<display>.*?)(?<!\\)\$\$"
+        r"|(?<![\\$])\$(?!\$)(?P<inline>[^$]*?)(?<!\\)\$(?!\$)"
+    )
+    token_pattern = re.compile(r"PYTEXMDLITERAL[A-Z0-9]+END")
+    label_pattern = re.compile(r"\\label\s*\{([^{}]*)\}")
 
     def __init__(self, literals):
         self.literals = literals
 
     def match(self, string):
+        if not self.literals.drawings or "PYTEXMDLITERAL" not in string:
+            return None
         for match in self.pattern.finditer(string):
-            body = next(value for value in (match.group("body"), match.group("bracket"), match.group("dollar")) if value is not None)
-            token = re.sub(r"\\label\{[^}]+\}", "", body).strip()
-            if token in self.literals and "{tikz}" in self.literals[token]:
-                return match, body, token
+            body = next(match[name] for name in ("body", "bracket", "paren", "display", "inline") if match[name] is not None)
+            tokens = [token for token in self.token_pattern.findall(body) if token in self.literals.drawings]
+            if tokens:
+                return match, body, tokens
         return None
 
     def position(self, string):
@@ -228,11 +343,34 @@ class DiagramMathSearcher(core.Searcher):
         return result[0].start() if result else -1
 
     def split_and_create(self, string, parent):
-        match, body, token = self.match(string)
-        targets = ""
-        for label in re.findall(r"\\label\{([^}]+)\}", body):
-            targets += "\n(" + core.label_call(label, core.LabelType.FLOAT, "diagram") + ")=\n"
-        return string[:match.start()], core.RawText(targets + self.literals[token], parent), string[match.end():]
+        match, body, tokens = self.match(string)
+        latex = self.label_pattern.sub("", body).strip()
+        numberable = (
+            parent.search_class(core.Document).latex_numbering
+            and match["env"] in {"equation", "align", "gather", "multline"}
+            and not re.search(r"\\(?:nonumber|notag)\b", latex)
+        )
+        target_type = core.LabelType.EQ if numberable else core.LabelType.FLOAT
+        targets = [core.label_call(label.strip(), target_type, "diagram" if not numberable else "", owner=parent)
+                   for label in self.label_pattern.findall(body)]
+        if latex in tokens:
+            rendered = self.literals[latex]
+        else:
+            env = (match["env"] or "").rstrip("*")
+            for token in tokens:
+                latex = latex.replace(token, self.literals.drawings[token])
+            latex = re.sub(r"\\(?:nonumber|notag)\b|\\tag\*?\{[^{}]*\}", "", latex)
+            if env in {"align", "gather", "multline"} or r"\\" in self.token_pattern.sub("", body):
+                inner = "aligned" if env == "align" or "&" in self.token_pattern.sub("", body) else "gathered"
+                latex = rf"\begin{{{inner}}}" + latex + rf"\end{{{inner}}}"
+            setup = "\n".join(dict.fromkeys(
+                definition for token in tokens for definition in self.literals.setups[token]
+            ))
+            rendered = ("\n\n```{tikz}" + self.literals.libraries + "\n\n" + setup + "\n"
+                        + r"\begin{tikzpicture}\node[inner sep=0pt]{$\displaystyle " + latex
+                        + r"$};\end{tikzpicture}" + "\n```\n\n")
+        anchors = "".join(f"\n({target})=\n" for target in targets)
+        return string[:match.start()], DiagramMath(anchors + rendered, parent, targets, numberable), string[match.end():]
 
 
 class LiteralSearcher(core.Searcher):
@@ -291,15 +429,16 @@ class Reference(core.Element):
 
     def to_string(self):
         if self.title:
-            label = next((key for key in reversed(core.USED_LABELS)
-                          if key.rsplit("_", 1)[0] == self.labels[0]), self.labels[0] + "_0")
+            label = core.lookup_label(self.labels[0], self)
             title = "".join(child.to_string() for child in self.children)
+            if label is None:
+                print(f"WARNING: unresolved LaTeX reference: {self.labels[0]}")
+                return title
             return f"[{title}](#{label})"
         if self.kind in ("autoref", "nameref"):
             from .figures import FloatElement, CaptionElement
             document = self.search_class(core.Document)
-            label = next((key for key in reversed(core.USED_LABELS)
-                          if key.rsplit("_", 1)[0] == self.labels[0]), "")
+            label = core.lookup_label(self.labels[0], self)
             owner = document.label_owners.get(label)
             if isinstance(owner, FloatElement):
                 title = owner.kind.capitalize()
@@ -313,25 +452,70 @@ class Reference(core.Element):
                 for node in document.all_childs():
                     if isinstance(node, core.SectionLike) and node.label == label:
                         return f"[{node.name}](#{label})"
-        return ", ".join(core.ref_call(label.strip()) for label in self.labels)
+        return ", ".join(core.ref_call(label.strip(), owner=self) for label in self.labels)
+
+
+class Citation(core.RawText):
+    def __init__(self, parent, keys, role, prenote, postnote):
+        super().__init__("", parent)
+        self.keys = keys
+        self.role = role
+        self.prenote = prenote
+        self.postnote = postnote
+
+    def to_string(self):
+        document = self.search_class(core.Document)
+        available = document.available_citation_keys
+        parts = []
+        targets = []
+
+        def append_known():
+            if targets:
+                parts.append(f"{{cite:{self.role}}}`{','.join(targets)}`")
+                targets.clear()
+
+        for index, key in enumerate(self.keys):
+            pre = self.prenote if index == 0 else ""
+            post = self.postnote if index == len(self.keys) - 1 else ""
+            if available is None or key in available:
+                targets.append(("{" + pre + "}" if pre else "") + key
+                               + ("{" + post + "}" if post else ""))
+                continue
+            append_known()
+            if key not in document.missing_citations:
+                report(document, r"\cite", f"Bibliography entry unavailable: {key or '(empty citation)'}")
+                document.missing_citations.add(key)
+            label = ", ".join(part for part in (pre, key or "citation unavailable", post) if part)
+            parts.append('<span class="citation-unavailable" title="Bibliography entry unavailable">['
+                         + html.escape(label) + "]</span>")
+        append_known()
+        return "; ".join(parts)
 
 
 class CommandSearcher(core.Searcher):
     names = ("href", "url", "hyperref", "autoref", "nameref", "cref", "Cref", "ref",
              "footnote", "footnotemark", "footnotetext", "underline", "textsc",
              "textsuperscript", "textsubscript", "textcolor", "colorbox", "color",
-             "citep", "citet", "parencite", "textcite", "cite", "subfloat", "subfigure",
+             "citep", "citet", "parencite", "textcite", "cite", "citeauthor", "citeyear", "subfloat", "subfigure",
              "usetikzlibrary", "tikzset", "pgfplotsset", "graphicspath")
     pattern = re.compile(r"\\(" + "|".join(sorted(names, key=len, reverse=True)) + r")\*?(?![A-Za-z])")
     math_pattern = re.compile(
         r"(?s)(?<!\\)\$\$.*?(?<!\\)\$\$|(?<!\\)\$[^$]*?(?<!\\)\$"
-        r"|\\\(.*?\\\)|\\\[.*?\\\]"
+        r"|(?<!\\)\\\(.*?(?<!\\)\\\)|(?<!\\)\\\[.*?(?<!\\)\\\]"
         r"|\\begin\{(equation\*?|align\*?|gather\*?|multline\*?|displaymath|math)\}.*?\\end\{\1\}")
 
     def match(self, string):
-        spans = [(match.start(), match.end()) for match in self.math_pattern.finditer(string)]
-        return next((match for match in self.pattern.finditer(string)
-                     if not any(start <= match.start() < end for start, end in spans)), None)
+        candidate = self.pattern.search(string)
+        if candidate is None:
+            return None
+        for math in self.math_pattern.finditer(string):
+            if candidate.start() < math.start():
+                break
+            if candidate.start() < math.end():
+                candidate = self.pattern.search(string, math.end())
+                if candidate is None:
+                    return None
+        return candidate
 
     def position(self, string):
         match = self.match(string)
@@ -358,23 +542,18 @@ class CommandSearcher(core.Searcher):
                 definition = Wrapped(content, document)
                 document.footnotes.append((note, definition))
             return pre, core.RawText(marker, parent), rest
-        if name in ("cite", "citep", "citet", "parencite", "textcite"):
+        if name in ("cite", "citep", "citet", "parencite", "textcite", "citeauthor", "citeyear"):
             notes = []
             while rest.lstrip().startswith("[") and len(notes) < 2:
                 note, rest = optional(rest)
                 notes.append(note)
             keys, rest = argument(rest)
-            keys = ",".join(key.strip() for key in keys.split(","))
-            role = "t" if name in ("citet", "textcite") else "p"
+            keys = [key.strip() for key in keys.split(",")]
+            role = {"citet": "t", "textcite": "t", "citeauthor": "author", "citeyear": "year"}.get(name, "p")
             # Citation affixes use the installed sphinxcontrib-bibtex target syntax.
             prenote = citation_affix(notes[0]) if len(notes) == 2 else ""
             postnote = citation_affix(notes[-1]) if notes else ""
-            targets = keys.split(",")
-            if prenote:
-                targets[0] = "{" + prenote + "}" + targets[0]
-            if postnote:
-                targets[-1] += "{" + postnote + "}"
-            return pre, core.RawText(f"{{cite:{role}}}`{','.join(targets)}`", parent), rest
+            return pre, Citation(parent, keys, role, prenote, postnote), rest
         if name == "hyperref":
             label, rest = argument(rest, "[", "]")
             title, rest = argument(rest)
@@ -480,22 +659,43 @@ class Quote(Wrapped):
 class Description(Wrapped):
     def __init__(self, content, parent):
         # Preserve nested environments so their items are handled by their own filters.
-        depth = 0
         pieces = []
         last = 0
-        for match in re.finditer(r"\\begin\{[^}]+\}|\\end\{[^}]+\}|\\item(?![A-Za-z])", content):
-            if match.group().startswith(r"\begin"):
-                depth += 1
-            elif match.group().startswith(r"\end"):
-                depth -= 1
-            elif depth == 0:
-                pieces.append(content[last:match.start()])
-                title, tail = optional(content[match.end():])
-                consumed = len(content[match.end():]) - len(tail)
-                pieces.append("\n\n**" + title + "**\n\n")
-                last = match.end() + consumed
+        for match in outer_list_items(content):
+            pieces.append(content[last:match.start()])
+            title, tail = optional(content[match.end():])
+            consumed = len(content[match.end():]) - len(tail)
+            pieces.append("\n\n**" + title + "**\n\n")
+            last = match.end() + consumed
         pieces.append(content[last:])
         super().__init__("".join(pieces), parent, "\n\n", "\n\n")
+
+
+class OrphanEnvironmentEndSearcher(core.Searcher):
+    def __init__(self, names):
+        self.pattern = re.compile(r"\\end\{(" + "|".join(re.escape(name) for name in names) + r")\}")
+
+    def position(self, source):
+        match = self.pattern.search(source)
+        return match.start() if match else -1
+
+    def split_and_create(self, source, parent):
+        match = self.pattern.search(source)
+        report(parent.search_class(core.Document), match[0],
+               "Unmatched environment ending in the LaTeX source was omitted")
+        return source[:match.start()], core.RawText("", parent), source[match.end():]
+
+
+class OrphanItemSearcher(core.Searcher):
+    def position(self, source):
+        from .enumitem import ItemizeItem
+        return ItemizeItem.position(source)
+
+    def split_and_create(self, source, parent):
+        from .enumitem import ItemizeItem
+        report(parent.search_class(core.Document), r"\item",
+               "List item outside a list environment was preserved as a bullet")
+        return ItemizeItem.split_and_create(source, parent)
 
 
 def diagnose(document):

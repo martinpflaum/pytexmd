@@ -4,6 +4,20 @@ import re
 
 from .core import *
 from .splitting import * 
+from .splitting import outer_list_items
+
+
+def _item_position(source):
+    marker = next(outer_list_items(source), None)
+    return marker.start() if marker else -1
+
+
+def _split_item(source):
+    items = outer_list_items(source)
+    first = next(items)
+    following = next(items, None)
+    stop = following.start() if following else len(source)
+    return source[:first.start()], source[first.end():stop], source[stop:]
 
 
 
@@ -60,7 +74,7 @@ class ItemizeItem(Element):
             if i==0:
                 out += line.strip() + "\n"
             else:
-                out += "   " + line.strip() + "\n"
+                out += "   " + line.rstrip() + "\n"
         out = out.rstrip()
         return out
 
@@ -79,7 +93,7 @@ class ItemizeItem(Element):
             >>> ItemizeItem.position("\\item abc")
             0
         """
-        return position_of(string,"\\item")
+        return _item_position(string)
             
     @staticmethod
     def split_and_create(string: str, parent: Element) -> tuple:
@@ -98,15 +112,8 @@ class ItemizeItem(Element):
             >>> isinstance(item, ItemizeItem)
             True
         """
-        pre,content = split_on_next(string,"\\item")
-
-        if "\\item" in content:
-            content,post = split_on_next(content,"\\item")
-            post = "\\item" + post
-        else:
-            post = ""
-
-        enum_item = ""
+        pre, content, post = _split_item(string)
+        enum_item = "*"
         if first_char_brace(content,"["):
             enum_item,content = split_on_first_brace(content,"[","]")
         elem_out = ItemizeItem(content,parent,enum_item)
@@ -222,6 +229,7 @@ def parse_label_pattern(pattern: str, counter_value: int) -> str:
         '\\textup', '\\textbf', '\\textit', '\\textrm', '\\textsf', '\\texttt'
     ]
     
+    formatting_commands.append(r"\sf")
     for cmd in formatting_commands:
         result = result.replace(cmd, '')
     
@@ -297,21 +305,25 @@ class EnumerationItem(Element):
         self.label = None
         if modifiable_content.startswith("\\label"):
             label,modifiable_content = split_on_first_brace(modifiable_content[len("\\label"):],"{" ,"}")
-            self.label = label_call(label,LabelType.ENUMERATION_ITEM)
+            self.label = label_call(label, LabelType.ENUMERATION_ITEM,
+                                    rename=self.enum_item.strip(), owner=parent)
         self.children = [Undefined(self.enum_item.strip(), self), Undefined(modifiable_content, self)]
 
     def to_string(self) -> str: 
         out = "\n\n"
         if self.label is not None:
             out += "(" + self.label + ")=\n"
-        out += self.children[0].to_string().strip()+"\n: "
+        term = self.children[0].to_string().strip()
+        if re.fullmatch(r"\d+[.)]", term):
+            term = term[:-1] + "\\" + term[-1]
+        out += term + "\n: "
          
         tmp = self.children[1].to_string().strip()
         for i, line in enumerate(tmp.split("\n")):
             if i==0:
                 out += line.strip() + "\n"
             else:
-                out += "   " + line.strip() + "\n"
+                out += "   " + line.rstrip() + "\n"
         out = out.rstrip()
         return out
 
@@ -330,7 +342,7 @@ class EnumerationItem(Element):
             >>> EnumerationItem.position("\\item abc")
             0
         """
-        return position_of(string,"\\item")
+        return _item_position(string)
             
     @staticmethod
     def split_and_create(string: str, parent: Element) -> tuple:
@@ -349,13 +361,7 @@ class EnumerationItem(Element):
             >>> isinstance(enum_item, EnumerationItem)
             True
         """
-        pre,content = split_on_next(string,"\\item")
-
-        if "\\item" in content:
-            content,post = split_on_next(content,"\\item")
-            post = "\\item" + post
-        else:
-            post = ""
+        pre, content, post = _split_item(string)
 
         content = content.lstrip()
         enum_item = None
@@ -407,11 +413,8 @@ class Enumeration(Element):
             >>> isinstance(enum.to_string(), str)
             True
         """
-        out = "\n" 
-
-        for child in self.children:
-            out += child.to_string().rstrip().lstrip() + "\n"
-        return out
+        items = [child.to_string().strip() for child in self.children]
+        return "\n\n" + "\n\n".join(item for item in items if item) + "\n\n"
     
     @staticmethod
     def position(string: str) -> int:
@@ -452,8 +455,10 @@ class Enumeration(Element):
         content = content.lstrip().rstrip()
         start = 1
         label_part = None
+        list_options = ""
         if content.startswith("["):
             _pre,_content,_post = begin_end_split(content,"[","]")
+            list_options = _content
             content = _post.lstrip().rstrip()
             label_match = re.search(r'(?:^|,)\s*label\s*=\s*', _content)
             if label_match:
@@ -476,14 +481,36 @@ class Enumeration(Element):
                 except:
                     start = 1
 
-        setcounter_match = re.search(r'\\setcounter\{enumi\}\{(-?\d+)\}', content)
-        if setcounter_match:
-            start = int(setcounter_match.group(1)) + 1
-            content = content[:setcounter_match.start()] + content[setcounter_match.end():]
-            content = content.strip()
+        parent_depth = 0
+        ancestor = parent
+        while ancestor is not None:
+            if isinstance(ancestor, Enumeration):
+                parent_depth += 1
+            ancestor = ancestor.parent
+        counter = "enum" + ("i", "ii", "iii", "iv")[min(parent_depth, 3)]
+        document = parent.search_class(Document)
+        resume = re.search(r"(?:^|,)\s*resume\*?\s*(?:=\s*([^,]+))?(?=,|$)", list_options)
+        series = re.search(r"(?:^|,)\s*series\s*=\s*([^,]+)", list_options)
+        series_name = (resume[1] if resume and resume[1] else series[1] if series else "").strip()
+        series_key = (parent_depth, series_name)
+        if resume and document is not None:
+            start = document.enumeration_next_values.get(series_key, 1)
+        if label_part is None and parent_depth:
+            label_part = (None, r"(\alph*)", r"\roman*.", r"\Alph*.")[min(parent_depth, 3)]
+        definition = re.match(r"\s*\\def\s*\\label" + counter + r"\s*(?=\{)", content)
+        if definition:
+            label_part, content = split_on_first_brace(content[definition.end():])
+            label_part = re.sub(r"\\(arabic|alph|Alph|roman|Roman)\{" + counter + r"\}", r"\\\1*", label_part)
+        adjustment = re.compile(r"\s*\\(setcounter|addtocounter)\{" + counter + r"\}\{(-?\d+)\}")
+        while counter_match := adjustment.match(content):
+            value = int(counter_match[2])
+            start = value + 1 if counter_match[1] == "setcounter" else start + value
+            content = content[counter_match.end():].lstrip()
 
         elem_out = Enumeration(content,parent,start,label_part)
         elem_out.expand([EnumerationItem])
+        if document is not None:
+            document.enumeration_next_values[series_key] = elem_out.current_index
 
         return pre,elem_out,post
 

@@ -17,6 +17,8 @@ def generate_html(
     author: str = "Author",
     version: str = "1.0",
     mathjax_macros: dict | None = None,
+    *,
+    latex_numbering: bool = False,
 ) -> Path:
     """Convert a LaTeX project to MyST sources and a Sphinx HTML site."""
     input_path = Path(input_file).expanduser().resolve()
@@ -32,6 +34,7 @@ def generate_html(
         author=author,
         version=version,
         mathjax_macros=mathjax_macros,
+        latex_numbering=latex_numbering,
     )
     html_directory = make_html(str(output_path), raise_on_error=True)
     index_path = html_directory / "index.html"
@@ -50,6 +53,8 @@ def main() -> None:
     parser.add_argument("--project-name", default="My Project")
     parser.add_argument("--author", default="Author")
     parser.add_argument("--version", default="1.0")
+    parser.add_argument("--latex-numbering", action="store_true",
+                        help="Reproduce supported LaTeX section, theorem, and equation counters")
     parser.add_argument(
         "--macros-file",
         type=Path,
@@ -84,6 +89,7 @@ def main() -> None:
             author=args.author,
             version=args.version,
             mathjax_macros=mathjax_macros,
+            latex_numbering=args.latex_numbering,
         )
     except (OSError, RuntimeError) as exc:
         parser.exit(1, f"pytexmd-html: error: {exc}\n")

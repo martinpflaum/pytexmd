@@ -6,10 +6,54 @@ This module provides the main entry point for converting LaTeX files to Markdown
 __all__ = ["process_file"]
 
 import os
+import json
+from pathlib import Path
+from pybtex.database import parse_file as parse_bibliography
 from .filter import process_string
 from .file_loader import load_tex_file, convert_bbl_to_bib
 from .sphinx_doc import create_sphinx_documentation, make_html, create_config_file
 from .filter.splitting import split_rename
+
+
+def _update_generated_pages(output_folder, sections, include_bibliography):
+    """Remove obsolete converter pages without removing hand-written sources."""
+    output = Path(output_folder).resolve()
+    source = output / "source"
+    manifest = output / ".pytexmd-generated.json"
+    try:
+        previous = json.loads(manifest.read_text(encoding="utf-8"))
+        if not isinstance(previous, list) or not all(isinstance(name, str) for name in previous):
+            raise ValueError("Invalid generated-page manifest")
+    except (OSError, ValueError):
+        # Older outputs have no manifest. Our section markers identify pages
+        # authored by the converter, including names changed by macro fixes.
+        previous = [page.name for page in source.glob("*.md")
+                    if "<!-- XXSEC_DEF_SPLITTERXX" in page.read_text(encoding="utf-8")]
+    current = set()
+
+    def collect(section):
+        if "filename" in section:
+            current.add(section["filename"] + ".md")
+        for child in section.get("children", []):
+            collect(child)
+
+    collect(sections)
+    if include_bibliography:
+        current.add("references.md")
+    for name in set(previous) - current:
+        if not isinstance(name, str) or Path(name).name != name or not name.endswith(".md"):
+            continue
+        for directory, filename in (
+            (source, name),
+            (output / "build/html", Path(name).stem + ".html"),
+            (output / "build/html/_sources", name + ".txt"),
+        ):
+            target = directory / filename
+            if target.resolve().parent == directory.resolve() and target.is_file():
+                target.unlink()
+    temporary = manifest.with_suffix(".tmp")
+    temporary.write_text(json.dumps(sorted(current), indent=2), encoding="utf-8")
+    temporary.replace(manifest)
 
 def process_file(
     input_file: str,
@@ -20,6 +64,8 @@ def process_file(
     author: str = "Author",
     version: str = "1.0",
     mathjax_macros: dict = None,
+    *,
+    latex_numbering: bool = False,
 ) -> None:
     """Process a LaTeX file and generate documentation.
 
@@ -75,9 +121,21 @@ def process_file(
             except OSError as exc:
                 print(f"Warning: could not copy {abs_path}: {exc}")
 
-    process_string(source_folder, file_string, depth, output_suffix)
+    citation_keys = set()
+    for name in copied_bib_names:
+        citation_keys.update(parse_bibliography(os.path.join(source_folder, name), encoding="utf-8").entries)
+    sections = process_string(
+        source_folder, file_string, depth, output_suffix,
+        latex_numbering=latex_numbering, project_title=project_name,
+        include_bibliography=bool(copied_bib_names),
+        mathjax_macros=mathjax_macros,
+        available_citation_keys=citation_keys,
+    )
+    if output_suffix == ".md":
+        _update_generated_pages(output_folder, sections, bool(copied_bib_names))
     # Re-write conf.py with discovered bibliography files and user macros.
     create_config_file(output_folder, project_name, author, version,
                        bib_filenames=copied_bib_names,
-                       mathjax_macros=mathjax_macros)
+                       mathjax_macros=mathjax_macros,
+                       bibtex_reference_style=sections.get("bibliography_reference_style", "label"))
     #make_html(output_folder)

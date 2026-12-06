@@ -46,7 +46,7 @@ class ExtendedFilterTests(unittest.TestCase):
                            r"\newcommand*\para[1][A]{\textbf{#1}}",
                            r"\newcommand*{\para}[1]{\textbf{#1}}"):
             with self.subTest(definition=definition):
-                _, literals = protect_literals(definition + r"\begin{tikzpicture}\node {A};\end{tikzpicture}")
+                _, literals = protect_literals(definition + r"\begin{tikzpicture}\node {\para};\end{tikzpicture}")
                 self.assertIn(definition, next(iter(literals.values())))
 
     def setUp(self):

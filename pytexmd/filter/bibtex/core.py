@@ -12,6 +12,9 @@ __all__ = ["TheBibliography", "BibItem", "NewBlock", "EmphText", "convert_bbl_to
 import re
 from typing import List, Optional, Tuple
 
+from pybtex.database import Person
+from pybtex.exceptions import PybtexError
+
 from ..core import Element, Undefined
 from ..splitting import (
     split_on_first_brace,
@@ -33,6 +36,21 @@ def _clean(text: str) -> str:
     # Remove remaining lone backslashes
     text = text.replace('\\', '')
     return re.sub(r'\s+', ' ', text).strip()
+
+
+def _bibtex_authors(value: str) -> str:
+    """Translate the author separators and suffix conventions used in .bbl prose."""
+    authors = []
+    for author in re.split(r"\s+(?:\\&|&|and)\s+", value):
+        author = author.strip().rstrip(",")
+        try:
+            Person(author)
+        except PybtexError:
+            # Preserve an unusual upstream name verbatim as a literal name.
+            author = "{" + author + "}"
+        if author:
+            authors.append(author)
+    return " and ".join(authors)
 
 
 class EmphText(Element):
@@ -149,7 +167,7 @@ class BibItem(Element):
         year_m = re.search(r'\((\d{4}[a-z]?)\)', preamble)
         self._year = year_m.group(1) if year_m else ''
         author_raw = re.sub(r'\s*\(\d{4}[a-z]?\)\.?\s*$', '', preamble).strip().rstrip('.,')
-        self._author = _clean(author_raw)
+        self._author = _bibtex_authors(_clean(author_raw))
 
     @staticmethod
     def position(input: str) -> int:
@@ -194,6 +212,9 @@ class BibItem(Element):
             lines.append(f'  title = {{{title}}},')
         if self._year:
             lines.append(f'  year = {{{self._year}}},')
+        details = " ".join(block.plain_text() for block in newblocks[1:]).strip()
+        if details:
+            lines.append(f'  note = {{{details}}},')
         lines.append('}')
         return '\n'.join(lines)
 

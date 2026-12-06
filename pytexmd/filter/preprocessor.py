@@ -1,6 +1,70 @@
 __all__ = ["do_commands","do_newenvironment"]
 
+import re
+import warnings
+
+from .extended import ConversionWarning, argument, optional
 from .splitting import first_char_brace,split_on_first_brace,split_on_next,begin_end_split,position_of
+from ..config import DEFAULT_MATHJAX_MACROS
+
+
+_CONTROL_SEQUENCE = re.compile(r"\\(?:[A-Za-z@]+|[^\n])")
+_MACRO_DECLARATION = re.compile(r"\\(newcommand|renewcommand|providecommand|DeclareMathOperator)\*?(?![A-Za-z])")
+_ENV_DECLARATION = re.compile(r"\\(?:newenvironment|renewenvironment)\*?(?![A-Za-z])")
+_PARAMETER = re.compile(r"#([1-9])")
+_CONVERTER_COMMANDS = {r"\para", r"\tightlist"}
+_STRUCTURAL_REDEFINITIONS = {
+    r"\part", r"\chapter", r"\section", r"\subsection", r"\subsubsection",
+    r"\paragraph", r"\subparagraph", r"\contentsname", r"\bibname", r"\refname",
+}
+_LITERAL_IFX = re.compile(
+    r"\\ifx\s*([A-Za-z0-9])\s*([A-Za-z0-9])\s*((?:(?!\\if|\\else|\\fi).)*)"
+    r"\\else\s*((?:(?!\\if|\\else|\\fi).)*)\\fi", re.DOTALL,
+)
+
+
+def _arguments(rest, count, default):
+    values = []
+    if default is not None:
+        if rest.lstrip().startswith("["):
+            value, rest = optional(rest)
+        else:
+            value = default
+        values.append(value)
+    while len(values) < count:
+        rest = rest.lstrip()
+        if rest.startswith("{"):
+            value, rest = argument(rest)
+        elif rest:
+            control = _CONTROL_SEQUENCE.match(rest)
+            end = control.end() if control else 1
+            value, rest = rest[:end], rest[end:]
+        else:
+            return None, rest
+        values.append(value)
+    return values, rest
+
+
+def _replace_parameters(template, arguments):
+    return _PARAMETER.sub(
+        lambda match: arguments[int(match[1]) - 1] if int(match[1]) <= len(arguments) else match[0],
+        template,
+    )
+
+
+def _expand_until_stable(source, expand, kind):
+    seen = set()
+    initial_size = len(source)
+    for _ in range(32):
+        seen.add(source)
+        expanded = expand(source)
+        if expanded == source:
+            return source
+        if expanded in seen or len(expanded) > max(initial_size * 8, 262144):
+            break
+        source = expanded
+    warnings.warn(f"Stopped expanding recursive LaTeX {kind}", ConversionWarning, stacklevel=2)
+    return source
 
 def execute_on_pattern(string: str, arg_num: int, command_name: str, command_pattern: str) -> str:
     """
@@ -41,7 +105,7 @@ def execute_on_pattern(string: str, arg_num: int, command_name: str, command_pat
 
     return out
 
-def do_commands(string: str) -> str:
+def do_commands(string: str, mathjax_macros=None) -> str:
     """
     Processes all LaTeX \\newcommand definitions and applies them.
 
@@ -56,33 +120,86 @@ def do_commands(string: str) -> str:
         >>> do_commands(s)
         'a+b'
     """
-    toprocess = string
-    out = ""
-    all_commands = []
-    while True:
-        #
-        pre,post = split_on_next(toprocess,"\\newcommand")
-        out += pre 
-        if toprocess == pre:    
-            break
-        
-        command_name,post = split_on_first_brace(post)
-        arg_num = 0
-        if first_char_brace(post,"["):
-            arg_num,post = split_on_first_brace(post,"[","]")
-            arg_num = int(arg_num)
-        command_pattern,post = split_on_first_brace(post)
-        toprocess = post
-        all_commands.append((arg_num,command_name,command_pattern))
+    commands = {}
+    supplied_macros = mathjax_macros or {}
+    output = []
+    cursor = 0
+    while match := _MACRO_DECLARATION.search(string, cursor):
+        output.append(string[cursor:match.start()])
+        rest = string[match.end():].lstrip()
+        try:
+            control = _CONTROL_SEQUENCE.match(rest)
+            if control:
+                name, rest = control[0], rest[control.end():]
+            else:
+                name, rest = argument(rest)
+            count, rest = optional(rest)
+            default = None
+            if rest.lstrip().startswith("["):
+                default, rest = optional(rest)
+            body, rest = argument(rest)
+            count = int(count or 0)
+        except ValueError:
+            output.append(match[0])
+            cursor = match.end()
+            continue
+        if match[1] == "renewcommand" and (
+            name in _STRUCTURAL_REDEFINITIONS or name.startswith(r"\the") and name != r"\theta"
+        ):
+            output.append(string[match.start():len(string) - len(rest)])
+            cursor = len(string) - len(rest)
+            continue
+        if match[1] == "DeclareMathOperator":
+            body = r"\operatorname" + ("*" if match[0].endswith("*") else "") + "{" + body + "}"
+        prefer_mathjax = name[1:] in supplied_macros or (
+            mathjax_macros is None and name[1:] in DEFAULT_MATHJAX_MACROS
+            and re.search(r"PYTEXMDLITERAL|_PLACEHOLDER|\\(?:raisebox|if[a-z]*|LLcornersymbol)\b", body)
+        )
+        if prefer_mathjax:
+            commands.pop(name, None)
+        elif name not in _CONVERTER_COMMANDS and _CONTROL_SEQUENCE.fullmatch(name):
+            definition = (count, default, body)
+            if match[1] == "providecommand":
+                commands.setdefault(name, definition)
+            else:
+                commands[name] = definition
+        cursor = len(string) - len(rest)
+    output.append(string[cursor:])
+    string = "".join(output)
+    if not commands:
+        return string
 
-    while True:
-        tmp = string
-        for arg_num,command_name,command_pattern in all_commands:
-            tmp = execute_on_pattern(tmp,arg_num,command_name,command_pattern)
-        if tmp == string:
-            break
-        string = tmp
-    return string
+    def expand(source):
+        output = []
+        cursor = 0
+        while match := _CONTROL_SEQUENCE.search(source, cursor):
+            definition = commands.get(match[0])
+            if definition is None:
+                output.append(source[cursor:match.end()])
+                cursor = match.end()
+                continue
+            count, default, body = definition
+            output.append(source[cursor:match.start()])
+            args, rest = _arguments(source[match.end():], count, default)
+            if args is None:
+                output.append(match[0])
+                cursor = match.end()
+                continue
+            replacement = _replace_parameters(body, args)
+            replacement = _LITERAL_IFX.sub(
+                lambda conditional: conditional[3] if conditional[1] == conditional[2] else conditional[4],
+                replacement,
+            )
+            # TeX expands tokens without merging a control word with a following
+            # letter. Keep that boundary when serializing expansion back to text.
+            if re.search(r"\\[A-Za-z@]+$", replacement) and re.match(r"[A-Za-z@]", rest):
+                replacement += " "
+            output.append(replacement)
+            cursor = len(source) - len(rest)
+        output.append(source[cursor:])
+        return "".join(output)
+
+    return _expand_until_stable(string, expand, "commands")
 
 
 def execute_enviroment_on_pattern(string: str, environment_name: str, arg_num: int, begin: str, end: str) -> str:
@@ -142,35 +259,44 @@ def do_newenvironment(string: str) -> str:
         >>> do_newenvironment(s)
         '<b>a b>content</b>'
     """
-    toprocess = string
-    out = ""
-    all_env = []
-    while True:
-        pre,post = split_on_next(toprocess,"\\newenvironment")
-        out += pre 
-        if toprocess == pre:    
-            break
-        
-        environment_name,post = split_on_first_brace(post)
-        arg_num = 0
-        if first_char_brace(post,"["):
-            arg_num,post = split_on_first_brace(post,"[","]")
-            arg_num = int(arg_num)
-        post = "{" + split_on_next(post,"{")[1]
-        begin,post = split_on_first_brace(post)
-        end,post = split_on_first_brace(post)
-        toprocess = post
-        all_env.append((environment_name,arg_num,begin,end))
+    environments = {}
+    output = []
+    cursor = 0
+    while match := _ENV_DECLARATION.search(string, cursor):
+        output.append(string[cursor:match.start()])
+        rest = string[match.end():]
+        try:
+            name, rest = argument(rest)
+            count, rest = optional(rest)
+            default = None
+            if rest.lstrip().startswith("["):
+                default, rest = optional(rest)
+            begin, rest = argument(rest)
+            end, rest = argument(rest)
+            environments[name] = (int(count or 0), default, begin, end)
+        except ValueError:
+            output.append(match[0])
+            cursor = match.end()
+            continue
+        cursor = len(string) - len(rest)
+    output.append(string[cursor:])
+    string = "".join(output)
 
-    while True:
-        tmp = string
-        for environment_name,arg_num,begin,end in all_env:
-            print("applying enviroment ",environment_name)
-            tmp = execute_enviroment_on_pattern(tmp,environment_name,arg_num,begin,end)
-        if tmp == string:
-            break
-        string = tmp
-    return string
+    def expand(source):
+        for name, (count, default, begin, end) in environments.items():
+            opening, closing = rf"\begin{{{name}}}", rf"\end{{{name}}}"
+            output = []
+            while opening in source:
+                before, body, rest = begin_end_split(source, opening, closing)
+                args, body = _arguments(body, count, default)
+                if args is None:
+                    break
+                output.extend((before, _replace_parameters(begin, args), body, _replace_parameters(end, args)))
+                source = rest
+            source = "".join(output) + source
+        return source
+
+    return _expand_until_stable(string, expand, "environments") if environments else string
 
 
 
@@ -222,7 +348,7 @@ def clean_junk_safe(latex_content:str)->str:
     return latex_content
 
 
-def run_preprocessor(string: str) -> str:
+def run_preprocessor(string: str, mathjax_macros=None) -> str:
     """
     Runs the full preprocessor pipeline on the input string.
 
@@ -237,7 +363,14 @@ def run_preprocessor(string: str) -> str:
         >>> run_preprocessor(s)
         'bar!'
     """
+    # cleveref permits a type override: \label[theorem]{key}.
+    string = re.sub(r"\\label\s*\[[^]\n]*\]\s*(?=\{)", lambda match: r"\label", string)
+    string = re.sub(r"\\(begin|end)\s+\{\s*([A-Za-z*]+)\s*\}",
+                    lambda match: "\\" + match[1] + "{" + match[2] + "}", string)
     string = clean_junk_safe(string)
-    string = do_commands(string)
+    string = do_commands(string, mathjax_macros)
     string = do_newenvironment(string)
+    # Legacy short forms left undefined in some monograph chapters.
+    string = re.sub(r"\\(subsec|labell)(?![A-Za-z])",
+                    lambda match: {"subsec": r"\subsection*", "labell": r"\label"}[match[1]], string)
     return string

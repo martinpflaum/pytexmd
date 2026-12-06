@@ -25,6 +25,7 @@ __all__ = [
 #from drawtex import contains_drawtex,get_drawtex_searchers
 from .splitting import *
 from .core import *
+from .core import labels_for
 from typing import List,Tuple,Union
 from ..config import LATEX_REPLACEMENTS
 import re as _re
@@ -35,11 +36,19 @@ def _handwritten_tag(content: str) -> str:
     match = _re.search(r"\\tag\*?\s*\{([^{}]*)\}", content)
     return match.group(1).strip() if match else ""
 
+
+def _display_content(children):
+    content = "".join(child.to_string() for child in children)
+    return "\n".join(line for line in content.splitlines() if line.strip()).strip()
+
+
+_REPEATED_FONT = _re.compile(r"(\\(?:mathbb|mathcal|mathfrak|mathrm|mathbf))\s+(?=\1\s*\{)")
+
 class EquationLabel(Element):
     def __init__(self,modifiable_content: str, parent: Element):
         super().__init__("",parent)
         self.label = label_call(
-            modifiable_content, LabelType.EQ, rename=parent.handwritten_tag
+            modifiable_content, LabelType.EQ, rename=parent.handwritten_tag, owner=parent,
         )
         if self.label == "":
             self.label = "equation_label_error"
@@ -68,6 +77,21 @@ def apply_latex_protection(string: Element) -> Element:
     Returns:
         Element: The processed element.
     """
+    for node in string.all_childs():
+        node._modifiable_content = _re.sub(
+            r"(?<!\\)\\[ \t]+", lambda match: r"\,", node._modifiable_content,
+        )
+        node._modifiable_content = _re.sub(
+            r"\\vspace\*?\s*\{[^{}]*\}", "", node._modifiable_content,
+        )
+        node._modifiable_content = _re.sub(
+            r"\\lhook\s*(?:\\!|\\joinrel)?\s*\\longrightarrow",
+            lambda match: r"\hookrightarrow", node._modifiable_content,
+        )
+        node._modifiable_content = _re.sub(
+            r"\\longleftarrow\s*(?:\\!|\\joinrel)?\s*\\rhook",
+            lambda match: r"\hookleftarrow", node._modifiable_content,
+        )
     multiline = ["split", "multline","align","breqn","equation"]
     
     #expandon = [JunkSearch("\\begin{" + elem + "}",save_split=False) for elem in multiline]
@@ -78,6 +102,9 @@ def apply_latex_protection(string: Element) -> Element:
     #expandon += [Cases,LatexText]#,ReplaceSearcher(r"\mathbbm",r"\mathbb"),ReplaceSearcher(r"\widebar",r"\overline")]
     expandon += [GuardianSearcher("\\",save_split=False),GuardianSearcher("$",save_split=False),GuardianSearcher("{",save_split=False),GuardianSearcher("}",save_split=False)]
     string.expand(expandon) #lol -- was das für ein fehler
+    # Keep later prose filters (smart quotes, accents, font declarations) out
+    # of mathematics, including plain tokens such as double primes and tildes.
+    string._finish_up()
     return string
 
 
@@ -115,35 +142,45 @@ class InlineLatex(Element):
         Returns:
             Tuple[str, InlineLatex, str]: Pre-content, InlineLatex, post-content.
         """
-        pre,modifiable_content = split_on_next(string,"$",save_split=False)
-        in_outer_dollar = ""
-        post = "" 
-        content = ""
-
-        while True:
-            pending_pre_end,post = split_on_next(modifiable_content,"$",save_split=False)
-            text_match = _re.search(r"\\text(?![A-Za-z])", pending_pre_end)
-            if text_match is None:
-                content = in_outer_dollar + pending_pre_end
-                break
-            content_unknown = modifiable_content[:text_match.start()]
-            tmp_post = modifiable_content[text_match.end():]
-            brace_content,modifiable_content = split_on_first_brace(tmp_post)
-            in_outer_dollar += content_unknown + "\\text{" + brace_content + "}"
-            
-        out = InlineLatex(content,parent)
-        out = apply_latex_protection(out)
-        
-
-        #pre,content,post = begin_end_split(string,"\\begin{document}","\\end{document}")
-        return pre,out,post
+        begin = string.index("$")
+        depth = 0
+        first_dollar = None
+        for token in _re.finditer(r"\\[{}$]|[{}$]", string[begin + 1:]):
+            if token[0] == "{":
+                depth += 1
+            elif token[0] == "}":
+                depth = max(0, depth - 1)
+            elif token[0] == "$":
+                end = begin + 1 + token.start()
+                if not depth:
+                    break
+                if first_dollar is None:
+                    first_dollar = end
+        else:
+            if first_dollar is None:
+                return string[:begin], RawText(r"\$", parent), string[begin + 1:]
+            end = first_dollar
+        out = InlineLatex(string[begin + 1:end], parent)
+        return string[:begin], apply_latex_protection(out), string[end + 1:]
 
     def to_string(self) -> str:
-        out = f"$"
-        for child in self.children:
-            out += child.to_string()
-        out += "$"
-        return out
+        content = " ".join("".join(child.to_string() for child in self.children).split())
+        content = _REPEATED_FONT.sub("", content)
+        return f"${content}$"
+class ParenthesizedMath(InlineLatex):
+    """Convert LaTeX's explicit inline-math delimiters to MyST dollars."""
+
+    @staticmethod
+    def position(string):
+        begin = string.find(r"\(")
+        return begin if begin >= 0 and string.find(r"\)", begin + 2) >= 0 else -1
+
+    @staticmethod
+    def split_and_create(string, parent):
+        before, content, after = begin_end_split(string, r"\(", r"\)")
+        return before, apply_latex_protection(ParenthesizedMath(content, parent)), after
+
+
 class DoubleDolarLatex(Element):
     """Represents display math ($$...$$).
 
@@ -175,9 +212,7 @@ class DoubleDolarLatex(Element):
             pre += "(" + self.label + ")=\n"
         pre += ":::{math}\n"
 
-        out = ""
-        for child in self.children:
-            out += child.to_string()
+        out = _display_content(self.children)
         """        if not self.enumerated:
             if "\\notag" not in out:
                 pre += "\\notag\n"
@@ -230,6 +265,16 @@ class DefaultEquation(Element):
             end = EQUATIONS_MAPPER[end]
         self.begin = begin
         self.end = end
+        self.environment = _re.fullmatch(r"\\begin\{([^{}]+)\}", begin)
+        self.environment = self.environment[1] if self.environment else ""
+        self.equation_source = modifiable_content
+        self.tags = None
+        self.numberable = self.environment.rstrip("*") in {
+            "equation", "align", "alignat", "flalign", "gather", "multline", "eqnarray",
+        } and not self.environment.endswith("*")
+        self.row_environment = self.environment.rstrip("*") in {
+            "align", "alignat", "flalign", "gather", "eqnarray",
+        }
 
         self.label = ""
         self.handwritten_tag = _handwritten_tag(modifiable_content)
@@ -243,18 +288,47 @@ class DefaultEquation(Element):
             print("this label is going to be overwritten:", self.label, "new:", label)
         self.label = label.strip()
 
+    def apply_numbers(self, step):
+        from .tables import split_top_level
+        rows = (split_top_level(self.equation_source, r"\\")
+                if self.row_environment else [self.equation_source])
+        labels = iter(node.label for node in self.all_childs() if isinstance(node, EquationLabel))
+        tags = []
+        for row in rows:
+            explicit = _handwritten_tag(row)
+            suppressed = _re.search(r"\\(?:nonumber|notag)\b", row)
+            tag = explicit or (step() if row.strip() and not suppressed else "")
+            tags.append(tag if not explicit else "")
+            for _ in _re.finditer(r"\\label\s*\{", row):
+                label = next(labels, None)
+                if label and tag:
+                    labels_for(self).names[label] = tag
+        self.tags = tags
+
     def to_string(self) -> str:
         pre = "\n"
-        if self.label != "":
-            pre += "(" + self.label + ")=\n"
-        pre += ":::{math}\n"
+        labels = [node.label for node in self.all_childs() if isinstance(node, EquationLabel)]
+        if not labels and self.label:
+            labels = [self.label]
+        for label in labels:
+            pre += f"({label})=\n"
+        out = _display_content(self.children)
+        if self.tags is not None:
+            from .tables import split_top_level
 
-        out = ""
-        for child in self.children:
-            out += child.to_string()
-        pre += out.strip()
-        pre += "\n:::\n"
-        return pre
+            rows = split_top_level(out, r"\\") if self.row_environment else [out]
+            out = " \\\\ ".join(
+                _re.sub(r"\\(?:nonumber|notag)\b", "", row).strip()
+                + (rf"\tag{{{tag}}}" if tag else "")
+                for row, tag in zip(rows, self.tags)
+            )
+        if self.row_environment or self.environment.rstrip("*") == "multline":
+            env = self.environment.rstrip("*")
+            env = "align" if env == "eqnarray" else env
+            return pre + f":::{{math}}\n:nowrap:\n\n\\begin{{{env}*}}\n{out}\n\\end{{{env}*}}\n:::\n"
+        if r"\\" in out:
+            return pre + f":::{{math}}\n:nowrap:\n\n\\[\n{out}\n\\]\n:::\n"
+        return pre + f":::{{math}}\n{out}\n:::\n"
 
     def _after_finish_up(self) -> None:
         if self.parent is not None:
@@ -347,6 +421,7 @@ class DefaultEquationSearcher():
         """
         super().__init__()
         self.begin,self.end = begin,end
+        self.explicit_math = _re.compile(r"(?<!\\)\\\[(.*?)((?<!\\)\\\])", _re.DOTALL) if begin == r"\[" else None
 
     def position(self, string: str) -> int:
         """Find position of begin delimiter.
@@ -357,6 +432,9 @@ class DefaultEquationSearcher():
         Returns:
             int: Position index.
         """
+        if self.explicit_math:
+            match = self.explicit_math.search(string)
+            return match.start() if match else -1
         return position_of(string,self.begin)
         
     def split_and_create(self, string: str, parent: Element) -> Tuple[str, DefaultEquation, str]:
@@ -369,7 +447,11 @@ class DefaultEquationSearcher():
         Returns:
             Tuple[str, BeginEquationEnumElement, str]: Pre-content, element, post-content.
         """
-        pre,content,post = begin_end_split(string,self.begin,self.end)
+        if self.explicit_math:
+            match = self.explicit_math.search(string)
+            pre, content, post = string[:match.start()], match[1], string[match.end():]
+        else:
+            pre,content,post = begin_end_split(string,self.begin,self.end)
 
         # Tikz-only: if the content is just a tikzpicture + optional \label,
         # emit a {tikz} directive instead of a {math} block.
@@ -379,11 +461,11 @@ class DefaultEquationSearcher():
             tikz_content, raw_label, _env_name = tikz_result
             registered_label = ""
             if raw_label:
-                registered_label = label_call(raw_label, LabelType.REF)
+                registered_label = label_call(raw_label, LabelType.REF, owner=parent)
             return pre, TikzElement(parent, tikz_content, "", _ALL_TIKZ_LIBS, label=registered_label), post
 
         # Fast path: zero or one \label → no splitting needed
-        if content.count("\\label") <= 1:
+        if content.count("\\label") <= 1 or parent.search_class(Document).latex_numbering:
             out = DefaultEquation(content,parent,self.begin,self.end)
             out.expand([EquationLabel])
             out = apply_latex_protection(out)
@@ -427,7 +509,7 @@ def get_all_filters() -> list:
     multiline = ["split", "multline","align","breqn","equation","displaymath","gather","flalign","alignat","eqnarray","math"]
     multiline_enum = [DefaultEquationSearcher("\\begin{"+ elem+"}","\\end{"+ elem+"}") for elem in multiline]
     multiline_no_enum = [DefaultEquationSearcher("\\begin{"+ elem+"*}","\\end{"+ elem+"*}") for elem in multiline]
-    out = [DoubleDolarLatex,InlineLatex,DefaultEquationSearcher("\\[","\\]")]
+    out = [DoubleDolarLatex, InlineLatex, ParenthesizedMath, DefaultEquationSearcher("\\[","\\]")]
     out.extend(multiline_enum)
     out.extend(multiline_no_enum)
     return out

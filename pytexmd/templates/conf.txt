@@ -1,5 +1,4 @@
 project = XXPROJECTXX
-copyright = '2025, ' + XXAUTHORSXX
 author = XXAUTHORSXX
 release = XXRELEASEXX
 
@@ -48,6 +47,7 @@ exclude_patterns = []
 
 bibtex_bibfiles = ['references.bib']
 bibtex_default_style = 'unsrt'
+bibtex_reference_style = XXBIBTEXREFERENCESTYLEXX
 
 tikz_latex_preamble = r"""
 \pgfplotsset{compat=1.18}
@@ -66,6 +66,9 @@ tikz_latex_preamble = r"""
 % --- tikz / diagrams ---
 \usepackage{tikz-cd}
 \usepackage{xcolor}
+% Editorial annotations in older LaTeX picture environments are not part of the drawing.
+\providecommand{\lixo}[1]{}
+\providecommand{\grpT}{\mathbb{T}}
 """
 
 
@@ -87,8 +90,10 @@ else:
 tikz_resolution = 400   # default is 150; use 300–600 for sharp output
 
 mathjax3_config = {
+    "loader": {"load": ["[tex]/physics"]},
     "tex": {
         "macros": XXMATHJAXMACROSXX,
+        "packages": {"[+]": ["physics"]},
         "tags": "ams"
     }
 }
@@ -100,7 +105,6 @@ myst_enable_extensions = [
     "colon_fence",
     "deflist",
     "dollarmath",
-    "fieldlist",
     "html_admonition",
     "html_image",
     "replacements",
@@ -121,6 +125,8 @@ math_numfig = False
 #numfig_secnum_depth = 2            # use # and ## levels (e.g. 1.2.3)
 
 html_theme = 'furo'
+html_title = project
+html_show_copyright = False
 html_static_path = ['_static']
 html_css_files = ['pytexmd.css']
 
@@ -155,9 +161,15 @@ _pytexmd_tikz_html_depart = _pytexmd_tikz._pytexmd_original_html_depart_tikz
 
 def _pytexmd_html_visit_tikz(translator, node):
     body_start = len(translator.body)
-    latex_engine = translator.builder.config.latex_engine
-    if _pytexmd_shutil.which(latex_engine):
-        _pytexmd_tikz_html_visit(translator, node)
+    config = translator.builder.config
+    if _pytexmd_shutil.which(config.latex_engine):
+        preamble = config.tikz_latex_preamble
+        if r"\xymatrix" in node.get("tikz", ""):
+            config.tikz_latex_preamble += "\n" + r"\usepackage[all]{xy}"
+        try:
+            _pytexmd_tikz_html_visit(translator, node)
+        finally:
+            config.tikz_latex_preamble = preamble
     rendered = translator.body[body_start:]
     opened = any(
         fragment.lstrip().startswith("<div")
@@ -189,3 +201,18 @@ def _pytexmd_html_depart_tikz(translator, node):
 
 _pytexmd_tikz.html_visit_tikz = _pytexmd_html_visit_tikz
 _pytexmd_tikz.html_depart_tikz = _pytexmd_html_depart_tikz
+
+
+def _pytexmd_unique_wrapper_ids(app, doctree, docname):
+    # Furo copies the math/table node's IDs to its layout container. Keep the
+    # original anchors on the inner node instead of emitting each ID twice.
+    from docutils import nodes
+
+    for wrapper in doctree.findall(nodes.container):
+        if wrapper.children and {"math-wrapper", "table-wrapper"}.intersection(wrapper["classes"]):
+            inner_ids = wrapper.children[0].get("ids", [])
+            wrapper["ids"] = [anchor for anchor in wrapper["ids"] if anchor not in inner_ids]
+
+
+def setup(app):
+    app.connect("doctree-resolved", _pytexmd_unique_wrapper_ids)

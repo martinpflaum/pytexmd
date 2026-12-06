@@ -4,7 +4,7 @@ Pytexmd is a Python package designed to translate LaTeX documents to Markdown My
 
 ## Numbering
 
-PyTeXmd does not automatically number theorems, displayed equations, or sections. Write any desired numbers explicitly:
+By default, PyTeXmd preserves manually supplied numbers rather than inserting its own:
 
 ```latex
 \section{2 Background}
@@ -17,6 +17,8 @@ x = 1 \tag{2.4}
 ```
 
 The theorem's optional title, the equation's `\tag`, and the section title are preserved verbatim.
+
+For an existing LaTeX book, use `pytexmd-html --latex-numbering` to carry common section, theorem, and equation counters into MyST before splitting it into pages. This mode handles shared theorem counters, `\numberwithin`, appendix prefixes, counter adjustments, and explicit equation tags; it does not run arbitrary TeX counter code. Pass the same option to the HTML CLI when running it as `python -m app.PytexmdConverter.cli`.
 
 ## Documentation
 
