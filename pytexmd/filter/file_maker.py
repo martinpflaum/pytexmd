@@ -65,6 +65,7 @@ def string_to_tree(string: str, *, latex_numbering: bool = False, mathjax_macros
     string, literals = extended.protect_literals(string)
     string = antibugs.no_more_bugs_begin(string)
     original_preamble = string.partition(r"\begin{document}")[0]
+    hevea = re.search(r"\\usepackage(?:\s*\[[^]]*\])?\s*\{(?:\s*[^,{}]+\s*,)*\s*hevea\s*(?:,|\})", original_preamble)
     
     string = preprocessor.run_preprocessor(string, mathjax_macros)
     if graphics_resolver is not None:
@@ -84,7 +85,9 @@ def string_to_tree(string: str, *, latex_numbering: bool = False, mathjax_macros
     content_filters = theorem_searchers + [para_searcher, text.Proof]
     content_filters += enumitem.get_all_filters() + figures.get_all_filters()
     content_filters += [text.Emph, text.Textbf, text.Textit, text.EqRef]
-    content_filters += extended.get_all_filters() + equations.get_all_filters()
+    content_filters += extended.get_all_filters() + equations.get_all_filters(latex_numbering=latex_numbering)
+    if latex_numbering and hevea:
+        content_filters.append(book.HtmlOnlyBoundarySearcher())
     content_filters.extend((book.LegacyFontGroupSearcher(), book.BookCommandSearcher(), book.ProseSymbolSearcher()))
     content_filters += [extended.DiagramMathSearcher(literals),
                         figures.FloatLabelSearcher(), extended.LiteralSearcher(literals)]

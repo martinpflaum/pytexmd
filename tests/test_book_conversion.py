@@ -269,8 +269,8 @@ See \ref{t} and \eqref{e}.\end{document}"""
         output = string_to_tree(source, latex_numbering=True).to_string()
         self.assertIn("0.1 First", output)
         self.assertIn("Theorem 0.1.1", output)
-        self.assertIn(r"x=1\tag{0.1}", output)
-        self.assertIn("[(0.1)](#e_0)", output)
+        self.assertIn(r"x=1\tag{1}", output)
+        self.assertIn("[(1)](#e_0)", output)
 
     def test_empty_theorem_advances_shared_counter_and_resets(self):
         source = r"""\newtheorem{thm}{Theorem}[section]

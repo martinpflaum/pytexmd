@@ -1,12 +1,12 @@
 """MyST filters for floats, graphics and simple LaTeX tables.
 
-Captions are literal text: these filters never invent figure or table numbers.
+Captions remain literal unless optional LaTeX numbering supplies a number.
 """
 
 import re
 import html
 
-from .core import Element, Searcher, LabelType, label_call, Document
+from .core import Element, Searcher, LabelType, label_call, Document, RawText
 from .splitting import begin_end_split, split_on_first_brace, first_char_brace
 
 
@@ -74,7 +74,7 @@ class CaptionSearcher(Searcher):
         match = self.pattern.search(string)
         _, rest = optional_argument(string[match.end():])
         caption, post = split_on_first_brace(rest)
-        return string[:match.start()], CaptionElement(caption, parent), post
+        return string[:match.start()], CaptionElement(caption, parent, bool(match[1])), post
 
 
 class CaptionSetupSearcher(Searcher):
@@ -96,8 +96,22 @@ class CaptionSetupSearcher(Searcher):
 
 
 class CaptionElement(Element):
+    def __init__(self, content, parent, starred=False):
+        super().__init__(content, parent)
+        self.starred = starred
+        self.number = None
+        self.kind = None
+
     def to_string(self):
-        return "\n\n" + "".join(c.to_string() for c in self.children).strip() + "\n\n"
+        prefix = f"{self.kind.title()} {self.number}: " if self.number is not None else ""
+        return "\n\n" + prefix + "".join(c.to_string() for c in self.children).strip() + "\n\n"
+
+
+class FloatLabel(RawText):
+    def __init__(self, parent, target, owner, emit_anchor=True):
+        super().__init__(f"\n\n({target})=\n" if emit_anchor else "", parent)
+        self.target = target
+        self.owner = owner
 
 
 class FloatLabelSearcher(Searcher):
@@ -115,11 +129,13 @@ class FloatLabelSearcher(Searcher):
         if owner is None and statement is not None:
             target = label_call(label, LabelType.SECTION_LIKE, owner=parent)
             statement.body_labels.append(target)
+            if parent.search_class(Document).latex_numbering:
+                return pre, FloatLabel(parent, target, owner, emit_anchor=False), post
             return pre, RawText("", parent), post
         title = owner.kind if owner is not None else "reference"
         target = label_call(label, LabelType.FLOAT, title, owner=parent)
         parent.search_class(Document).label_owners[target] = owner
-        return pre, RawText(f"\n\n({target})=\n", parent), post
+        return pre, FloatLabel(parent, target, owner), post
 
 
 class GraphicsSearcher(Searcher):

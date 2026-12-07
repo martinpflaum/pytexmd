@@ -1,4 +1,5 @@
 import unittest
+import warnings
 
 from pytexmd.filter.core import Element
 from pytexmd.filter.equations import DefaultEquation
@@ -11,6 +12,28 @@ class RenderedContent(Element):
 
 
 class EquationRowTests(unittest.TestCase):
+    def test_default_subequations_keep_existing_label_and_manual_tag_handling(self):
+        source = r"""\begin{document}
+\begin{subequations}\label{parent}
+\begin{equation}x\tag{A}\label{child}\end{equation}
+\begin{align*}y&=1\tag{B}\label{star}\end{align*}
+\end{subequations}
+See \ref{parent}, \eqref{child}, and \eqref{star}.
+\end{document}"""
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            implicit = string_to_tree(source).to_string()
+            explicit = string_to_tree(source, latex_numbering=False).to_string()
+        self.assertEqual(implicit, explicit)
+        self.assertIn(r"\beginsubequations", implicit)
+        self.assertIn(r"\endsubequations", implicit)
+        self.assertIn("(parent_0)=", implicit)
+        self.assertIn("[reference](#parent_0)", implicit)
+        self.assertIn("[(A)](#child_0)", implicit)
+        self.assertIn("[(B)](#star_0)", implicit)
+        self.assertIn(r"x\tag{A}", implicit)
+        self.assertIn(r"y&=1\tag{B}", implicit)
+
     def test_transformed_extra_rows_are_not_truncated(self):
         equation = DefaultEquation("original", None, r"\begin{align}", r"\end{align}")
         equation.children = [RenderedContent(r"first\\second\\third", equation)]

@@ -608,7 +608,7 @@ class Reference(core.Element):
                 return title
             return f"[{title}](#{label})"
         if self.kind in ("autoref", "nameref"):
-            from .figures import FloatElement, CaptionElement
+            from .figures import FloatElement, CaptionElement, FloatLabel
             document = self.search_class(core.Document)
             label = core.lookup_label(self.labels[0], self)
             owner = document.label_owners.get(label)
@@ -618,7 +618,12 @@ class Reference(core.Element):
                     captions = [node for node in owner.all_childs() if isinstance(node, CaptionElement)
                                 and node.search_class(FloatElement) is owner]
                     if captions:
-                        title = captions[0].to_string().strip()
+                        title = "".join(child.to_string() for child in captions[0].children
+                                        if not isinstance(child, FloatLabel)).strip()
+                elif document.latex_numbering:
+                    number = core.labels_for(self).names.get(label, "")
+                    if number and number != owner.kind:
+                        title += " " + number
                 return f"[{title}](#{label})"
             if self.kind == "nameref":
                 for node in document.all_childs():

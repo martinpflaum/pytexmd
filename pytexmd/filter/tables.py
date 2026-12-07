@@ -254,14 +254,15 @@ class TableSearcher(core.Searcher):
         _, content = optional(content)
         specification, content = argument(content)
         specification = _expand_column_types(specification, self.column_types)
-        return pre, Table(content, parent, specification, width), post
+        return pre, Table(content, parent, specification, width, name == "longtable"), post
 
 
 class Table(core.Element):
-    def __init__(self, content, parent, specification, width):
+    def __init__(self, content, parent, specification, width, longtable=False):
         super().__init__("", parent)
         self.columns = columns(specification, with_math=True)
         self.width = width
+        self.longtable = longtable
         self.children = []
         document = parent.search_class(core.Document)
         self.prefix = None

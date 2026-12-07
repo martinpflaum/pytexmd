@@ -584,29 +584,64 @@ def get_theoremSearchers(input: str) -> list:
         True
     """
     from .extended import argument, optional
+    from .tables import split_top_level
 
     used_environments = set(re.findall(r"\\begin\{([A-Za-z]+\*?)\}", input))
     declarations = {}
-    while True:
-        pre,post = split_on_next(input,"\\newtheorem")
-        if input == pre:
-            break
-        post = post.lstrip()
+    pattern = re.compile(r"\\(newtheorem|declaretheorem)(?![A-Za-z@])")
+    for match in pattern.finditer(input):
+        post = input[match.end():].lstrip()
+        if match[1] == "declaretheorem":
+            try:
+                options, post = optional(post)
+                if not post.lstrip().startswith("{"):
+                    continue
+                names, post = argument(post)
+                extra, post = optional(post)
+            except ValueError:
+                continue
+            display = shared = within = ""
+            starred = False
+            for option in split_top_level(options + "," + extra, ","):
+                key, _, value = option.partition("=")
+                key, value = key.strip(), value.strip()
+                if value.startswith("{"):
+                    try:
+                        value, remainder = argument(value)
+                        if remainder.strip():
+                            continue
+                    except ValueError:
+                        continue
+                if key in ("name", "title", "heading"):
+                    display = value
+                elif key in ("numberwithin", "within", "parent"):
+                    within, shared = value, ""
+                elif key in ("numberlike", "sibling", "sharenumber"):
+                    shared, within = value, ""
+                elif key in ("unnumbered", "starred") or (key == "numbered" and value == "no"):
+                    starred = True
+                elif key == "numbered" and value in ("", "yes"):
+                    starred = False
+            for name in names.split(","):
+                name = name.strip()
+                if name:
+                    declarations[name] = (display or name.capitalize(), shared, within, starred)
+            continue
         starred = post.startswith("*")
         if starred:
             post = post[1:].lstrip()
         if not post.startswith("{"):
-            input = post
             continue
-        name, post = argument(post)
-        shared, post = optional(post)
-        if not post.lstrip().startswith("{"):
-            input = post
+        try:
+            name, post = argument(post)
+            shared, post = optional(post)
+            if not post.lstrip().startswith("{"):
+                continue
+            display, post = argument(post)
+            within, post = optional(post)
+        except ValueError:
             continue
-        display, post = argument(post)
-        within, post = optional(post)
         declarations[name] = (display, shared, within, starred)
-        input = post
 
     searchers = []
     for name, (display, shared, within, starred) in declarations.items():

@@ -298,8 +298,10 @@ class EnumerationItem(Element):
         super().__init__("",parent)
         modifiable_content = modifiable_content.lstrip().rstrip()
         self.enum_item = ""
+        self.index = None
         if enum_item is None:
             enumeration: Enumeration = self.search_class(Enumeration)
+            self.index = enumeration.current_index
             self.enum_item = enumeration.generate_enum_item()
         else:
             self.enum_item = enum_item
@@ -398,6 +400,7 @@ class Enumeration(Element):
         super().__init__(modifiable_content,parent)
         self.current_index = start
         self.label_part = label_part
+        self.custom_label = label_part is not None
     
     def generate_enum_item(self) -> str:
         if self.label_part is not None:
@@ -480,6 +483,11 @@ class Enumeration(Element):
                     label_part = combined
                 else:
                     label_part = label_str.split(',')[0].strip()
+            elif re.fullmatch(r'[^aAiI1,=]*[aAiI1][^aAiI1,=]*', _content.strip()):
+                short = _content.strip()
+                styles = {'1': r'\arabic*', 'a': r'\alph*', 'A': r'\Alph*',
+                          'i': r'\roman*', 'I': r'\Roman*'}
+                label_part = re.sub(r'[aAiI1]', lambda match: styles[match.group()], short)
 
             if "start" in _content:
                 start_str = _content.split("start")[1].split("=")[1].strip().split(",")[0].strip()
@@ -502,12 +510,14 @@ class Enumeration(Element):
         series_key = (parent_depth, series_name)
         if resume and document is not None:
             start = document.enumeration_next_values.get(series_key, 1)
+        custom_label = label_part is not None
         if label_part is None and parent_depth:
             label_part = (None, r"(\alph*)", r"\roman*.", r"\Alph*.")[min(parent_depth, 3)]
         definition = re.match(r"\s*\\def\s*\\label" + counter + r"\s*(?=\{)", content)
         if definition:
             label_part, content = split_on_first_brace(content[definition.end():])
             label_part = re.sub(r"\\(arabic|alph|Alph|roman|Roman)\{" + counter + r"\}", r"\\\1*", label_part)
+            custom_label = True
         adjustment = re.compile(r"\s*\\(setcounter|addtocounter)\{" + counter + r"\}\{(-?\d+)\}")
         while counter_match := adjustment.match(content):
             value = int(counter_match[2])
@@ -515,6 +525,7 @@ class Enumeration(Element):
             content = content[counter_match.end():].lstrip()
 
         elem_out = Enumeration(content,parent,start,label_part)
+        elem_out.custom_label = custom_label
         elem_out.expand([EnumerationItem])
         if document is not None:
             document.enumeration_next_values[series_key] = elem_out.current_index

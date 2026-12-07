@@ -4,7 +4,7 @@ import re
 import unicodedata
 from collections import defaultdict
 
-from . import core, equations, text
+from . import core, equations, text, figures, tables, enumitem
 from .extended import Block, DiagramMath, argument, optional
 
 
@@ -70,6 +70,24 @@ class CounterCommand(core.RawText):
         super().__init__("", parent)
         self.command = name
         self.arguments = args
+
+
+class HtmlOnlyBoundary(core.RawText):
+    def __init__(self, parent, begin):
+        super().__init__("", parent)
+        self.begin = begin
+
+
+class HtmlOnlyBoundarySearcher(core.Searcher):
+    pattern = re.compile(r"\\(begin|end)\s*\{htmlonly\}")
+
+    def position(self, source):
+        match = self.pattern.search(source)
+        return match.start() if match else -1
+
+    def split_and_create(self, source, parent):
+        match = self.pattern.search(source)
+        return source[:match.start()], HtmlOnlyBoundary(parent, match[1] == "begin"), source[match.end():]
 
 
 class ProseSymbolSearcher(core.Searcher):
@@ -211,6 +229,8 @@ class BookCommandSearcher(core.Searcher):
 
 
 def _format_counter(value, style):
+    if style in {"Alph", "alph", "Roman", "roman"} and value == 0:
+        return ""
     if style in {"Alph", "alph"} and 1 <= value <= 26:
         return chr((ord("A") if style == "Alph" else ord("a")) + value - 1)
     if style in {"Roman", "roman"} and 0 < value < 4000:
@@ -234,6 +254,7 @@ class BookCounters:
         self.values = defaultdict(int)
         document_class = re.search(r"\\documentclass(?:\s*\[[^]]*\])?\s*\{([^{}]+)\}", preamble)
         class_name = document_class[1].strip() if document_class else ""
+        self.standard_chapter_counters = class_name in {"book", "report"}
         if class_name in {"book", "report", "article"}:
             has_chapters = class_name != "article"
         else:
@@ -241,16 +262,18 @@ class BookCounters:
                 isinstance(node, core.SectionLike) and node.command_name.startswith(r"\chapter")
                 for node in document.all_childs()
             )
+        self.has_chapters = has_chapters
         self.values["secnumdepth"] = 2 if has_chapters else 3
         self.within = {
             "subsection": "section", "subsubsection": "subsection",
             "paragraph": "subsubsection", "subparagraph": "paragraph",
         }
         if self.values["secnumdepth"] == 2:
-            self.within.update(section="chapter", equation="chapter")
+            self.within.update(section="chapter", equation="chapter", figure="chapter", table="chapter")
         for theorem in theorems:
             if theorem.counter == theorem.theorem_env_name and theorem.enum_parent_class:
                 self.within[theorem.counter] = theorem.enum_parent_class
+        self.extra_resets = defaultdict(set)
         self.representations = {"part": r"\Roman{part}"}
         self.mainmatter = True
         self.para_counter = re.search(
@@ -272,17 +295,17 @@ class BookCounters:
         if name in ("frontmatter", "mainmatter", "backmatter"):
             self.mainmatter = name == "mainmatter"
         elif name == "appendix":
-            counter = "chapter" if "chapter" in self.within.values() else "section"
+            counter = "chapter" if self.has_chapters else "section"
             self.values[counter] = 0
+            self.values["section" if counter == "chapter" else "subsection"] = 0
             self.representations[counter] = rf"\Alph{{{counter}}}"
-            for name, representation in self.representations.items():
-                if name != counter:
-                    self.representations[name] = representation.replace(
-                        rf"\arabic{{{counter}}}", rf"\the{counter}",
-                    )
         elif name == "numberwithin":
             if args[0] != args[1]:
+                previous = self.within.get(args[0])
+                if previous:
+                    self.extra_resets[previous].add(args[0])
                 self.within[args[0]] = args[1]
+                self.representations[args[0]] = rf"\the{args[1]}.\arabic{{{args[0]}}}"
         elif name == "renewcommand":
             self.representations[args[0]] = args[1]
         elif name in ("setcounter", "addtocounter") and re.fullmatch(r"[+-]?\d+", args[1].strip()):
@@ -299,8 +322,9 @@ class BookCounters:
         seen = {counter}
         while pending:
             parent = pending.pop()
-            for child, within in self.within.items():
-                if within == parent and child not in seen:
+            children = {child for child, within in self.within.items() if within == parent}
+            for child in children | self.extra_resets[parent]:
+                if child not in seen:
                     self.values[child] = 0
                     pending.append(child)
                     seen.add(child)
@@ -317,33 +341,114 @@ class BookCounters:
                 self.representations[counter],
             ).strip()
         parent = self.within.get(counter)
+        if (self.standard_chapter_counters and counter in {"equation", "figure", "table"}
+                and parent == "chapter" and self.values["chapter"] <= 0):
+            return str(self.values[counter])
         prefix = f"{self.print_number(parent, seen)}." if parent else ""
         return prefix + str(self.values[counter])
 
     def number_document(self, document):
         labels = core.labels_for(document)
-        for node in document.all_childs():
-            if isinstance(node, CounterCommand):
+        current = ""
+        subequations_labels = []
+        enumeration_refs = []
+        htmlonly_depth = 0
+        htmlonly_warned = False
+
+        def visit(node):
+            nonlocal current, htmlonly_depth, htmlonly_warned
+            if isinstance(node, HtmlOnlyBoundary):
+                if node.begin:
+                    htmlonly_depth += 1
+                elif htmlonly_depth:
+                    htmlonly_depth -= 1
+                else:
+                    from .extended import report
+                    report(document, "htmlonly", "Unmatched end; content was preserved")
+                return
+            if htmlonly_depth:
+                if not htmlonly_warned and isinstance(node, (
+                    CounterCommand, core.SectionLike, figures.CaptionElement,
+                    text.TheoremElement, text.ParaElement, equations.DefaultEquation,
+                    equations.SubequationsBoundary, DiagramMath, figures.FloatLabel,
+                    text.ProofLabel, enumitem.Enumeration,
+                )):
+                    from .extended import report
+                    report(document, "htmlonly", "Content was preserved; its LaTeX counter effects and numbering were omitted")
+                    htmlonly_warned = True
+                for child in node.children or ():
+                    visit(child)
+                return
+            saved = current
+            scoped = isinstance(node, (figures.FloatElement, text.TheoremElement, text.Proof,
+                                       enumitem.Enumeration, enumitem.Itemize,
+                                       equations.DefaultEquation, DiagramMath)) or (
+                isinstance(node, tables.Table) and node.longtable)
+            if isinstance(node, enumitem.Enumeration):
+                enumeration_refs.append("")
+            if isinstance(node, equations.SubequationsBoundary):
+                if node.begin:
+                    subequations_labels.append(current)
+                node.apply_counters(self)
+                if node.begin:
+                    current = self.print_number("parentequation")
+                elif subequations_labels:
+                    current = subequations_labels.pop()
+            elif isinstance(node, CounterCommand):
                 self.apply(node)
-            elif isinstance(node, core.SectionLike) and node.is_numbered():
-                counter = node.command_name[1:]
-                if (self.mainmatter or counter != "chapter") and _SECTION_LEVEL[counter] <= self.values["secnumdepth"]:
-                    node.number = self.step(counter)
-                    if node.label:
-                        labels.names[node.label] = node.number
+                if node.command == "refstepcounter":
+                    current = self.print_number(node.arguments[0])
+            elif isinstance(node, figures.CaptionElement) and not node.starred:
+                owner = node.search_on_func(lambda item: isinstance(item, figures.FloatElement)
+                                            or isinstance(item, tables.Table) and item.longtable)
+                if isinstance(owner, figures.FloatElement) and owner.kind in {"figure", "table"}:
+                    current = self.step(owner.kind)
+                    node.kind, node.number = owner.kind, current
+                elif isinstance(owner, tables.Table):
+                    current = self.step("table")
+                    node.kind, node.number = "table", current
+            elif isinstance(node, figures.FloatLabel):
+                labels.names[node.target] = current
+            elif isinstance(node, core.SectionLike):
+                if node.is_numbered():
+                    counter = node.command_name[1:]
+                    if (self.mainmatter or counter != "chapter") and _SECTION_LEVEL[counter] <= self.values["secnumdepth"]:
+                        current = node.number = self.step(counter)
+                if node.label:
+                    labels.names[node.label] = current
             elif isinstance(node, text.ParaElement) and self.para_counter:
-                node.number = self.step(self.para_counter[1])
-                for target in node.body_labels:
-                    labels.names[target] = node.number
+                current = node.number = self.step(self.para_counter[1])
             elif isinstance(node, text.TheoremElement) and node.counter:
-                node.number = self.step(node.counter)
-                for target in node.body_labels:
-                    labels.names[target] = node.number
+                current = node.number = self.step(node.counter)
+            elif isinstance(node, enumitem.EnumerationItem):
+                if node.index is not None:
+                    owner = node.search_class(enumitem.Enumeration)
+                    depth = len(enumeration_refs) - 1
+                    if owner.custom_label:
+                        current = node.enum_item.strip()
+                    else:
+                        style = ("arabic", "alph", "roman", "Alph")[min(depth, 3)]
+                        prefix = enumeration_refs[-2] if depth else ""
+                        current = prefix + _format_counter(node.index, style)
+                    enumeration_refs[-1] = current
+                if node.label:
+                    labels.names[node.label] = current
             elif isinstance(node, equations.DefaultEquation) and node.numberable:
                 node.apply_numbers(lambda: self.step("equation"))
             elif isinstance(node, DiagramMath) and node.numberable:
                 node.number = self.step("equation")
                 for target in node.targets:
                     labels.names[target] = node.number
-            elif isinstance(node, text.ProofLabel) and isinstance(node.parent, (text.TheoremElement, text.ParaElement)):
-                labels.names[node.target] = node.parent.number
+            elif isinstance(node, text.ProofLabel):
+                labels.names[node.target] = current
+            for child in node.children or ():
+                visit(child)
+            if isinstance(node, enumitem.Enumeration):
+                enumeration_refs.pop()
+            if scoped:
+                current = saved
+
+        visit(document)
+        if htmlonly_depth:
+            from .extended import report
+            report(document, "htmlonly", "Unmatched begin; content was preserved and subsequent LaTeX counter effects were omitted")

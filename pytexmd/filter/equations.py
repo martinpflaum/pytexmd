@@ -65,6 +65,58 @@ def _equation_rows(content):
 
 _REPEATED_FONT = _re.compile(r"(\\(?:mathbb|mathcal|mathfrak|mathrm|mathbf))\s+(?=\1\s*\{)")
 
+
+class SubequationsBoundary(RawText):
+    def __init__(self, parent, begin, labels=()):
+        super().__init__("", parent)
+        self.begin = begin
+        self.targets = [label_call(label, LabelType.EQ, owner=self) for label in labels]
+
+    def to_string(self):
+        return "".join(f"\n\n({target})=\n" for target in self.targets)
+
+    def apply_counters(self, counters):
+        if self.begin:
+            parent_number = counters.step("equation")
+            for target in self.targets:
+                labels_for(self).names[target] = parent_number
+            stack = counters.__dict__.setdefault("subequations_stack", [])
+            stack.append((counters.representations.get("equation"),
+                          counters.representations.get("parentequation")))
+            counters.values["parentequation"] = counters.values["equation"]
+            counters.representations["parentequation"] = parent_number
+            counters.values["equation"] = 0
+            counters.representations["equation"] = parent_number + r"\alph{equation}"
+        elif counters.__dict__.get("subequations_stack"):
+            counters.values["equation"] = counters.values["parentequation"]
+            equation, parent = counters.subequations_stack.pop()
+            for name, value in (("equation", equation), ("parentequation", parent)):
+                if value is None:
+                    counters.representations.pop(name, None)
+                else:
+                    counters.representations[name] = value
+
+
+class SubequationsSearcher:
+    pattern = _re.compile(r"\\(begin|end)\s*\{subequations\}")
+    label = _re.compile(r"\s*\\label\s*\{([^{}]+)\}")
+
+    def position(self, string):
+        match = self.pattern.search(string)
+        return match.start() if match else -1
+
+    def split_and_create(self, string, parent):
+        match = self.pattern.search(string)
+        begin = match[1] == "begin"
+        rest = string[match.end():]
+        labels = []
+        if begin:
+            while label := self.label.match(rest):
+                labels.append(label[1])
+                rest = rest[label.end():]
+        return string[:match.start()], SubequationsBoundary(parent, begin, labels), rest
+
+
 class EquationLabel(Element):
     def __init__(self,modifiable_content: str, parent: Element):
         super().__init__("",parent)
@@ -317,7 +369,7 @@ class DefaultEquation(Element):
         for row, _ in rows:
             explicit = _handwritten_tag(row)
             suppressed = _re.search(r"\\(?:nonumber|notag)\b", row)
-            tag = explicit or (step() if row.strip() and not suppressed else "")
+            tag = explicit or (step() if (row.strip() or not self.row_environment) and not suppressed else "")
             tags.append(tag if not explicit else "")
             for _ in _re.finditer(r"\\label\s*\{", row):
                 label = next(labels, None)
@@ -488,6 +540,13 @@ class DefaultEquationSearcher():
         if content.count("\\label") <= 1 or parent.search_class(Document).latex_numbering:
             out = DefaultEquation(content,parent,self.begin,self.end)
             out.expand([EquationLabel])
+            if parent.search_class(Document).latex_numbering and out.row_environment and not out.numberable:
+                labels = iter(node.label for node in out.all_childs() if isinstance(node, EquationLabel))
+                for row, _ in _equation_rows(content):
+                    for _ in _re.finditer(r"\\label\s*\{", row):
+                        label = next(labels, None)
+                        if label:
+                            labels_for(out).names[label] = _handwritten_tag(row)
             out = apply_latex_protection(out)
             return pre,out,post
 
@@ -518,7 +577,7 @@ class DefaultEquationSearcher():
 
         return pre, container, post
        
-def get_all_filters() -> list:
+def get_all_filters(*, latex_numbering=False) -> list:
     """Returns all equation-related filter classes/searchers.
 
     Returns:
@@ -534,6 +593,8 @@ def get_all_filters() -> list:
     multiline_enum = [DefaultEquationSearcher("\\begin{"+ elem+"}","\\end{"+ elem+"}") for elem in multiline]
     multiline_no_enum = [DefaultEquationSearcher("\\begin{"+ elem+"*}","\\end{"+ elem+"*}") for elem in multiline]
     out = [DoubleDolarLatex, InlineLatex, ParenthesizedMath, DefaultEquationSearcher("\\[","\\]")]
+    if latex_numbering:
+        out.append(SubequationsSearcher())
     out.extend(multiline_enum)
     out.extend(multiline_no_enum)
     return out
