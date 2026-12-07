@@ -88,7 +88,6 @@
   }
 
   var topThreshold = 80;
-  var scrollTolerance = 4;
   var scrollTicking = false;
 
   function scrollPosition() {
@@ -112,13 +111,14 @@
     scrollTicking = false;
     if (!navigation) return;
     var currentY = scrollPosition();
-    if (currentY <= topThreshold || navigation.contains(document.activeElement)) {
+    var focused = document.activeElement;
+    if (currentY <= topThreshold ||
+        (navigation.contains(focused) && focused.matches(":focus-visible"))) {
       showNavigation();
       return;
     }
     var delta = currentY - lastScrollY;
-    if (Math.abs(delta) < scrollTolerance) return;
-    setNavigationHidden(delta > 0);
+    if (delta !== 0) setNavigationHidden(delta > 0);
     lastScrollY = currentY;
   }
 

@@ -18,6 +18,9 @@
 }
 
 body {
+  /* Furo's fixed body height otherwise limits the sticky bar's scroll range. */
+  height: auto;
+  min-height: 100%;
   --color-foreground-primary: #29333e;
   --color-foreground-secondary: #5f6e7d;
   --color-foreground-muted: #82909e;
@@ -150,7 +153,9 @@ body[data-theme="dark"] {
   text-decoration: none;
 }
 .pytexmd-hub-home:hover { color: var(--color-brand-primary); text-decoration: none; }
-.pytexmd-hub-book {
+.pytexmd-hub-book,
+.pytexmd-hub-book:link,
+.pytexmd-hub-book:visited {
   min-width: 0;
   flex: 1;
   overflow: hidden;
@@ -159,8 +164,11 @@ body[data-theme="dark"] {
   color: var(--color-foreground-muted);
   text-align: left;
   text-overflow: ellipsis;
+  text-decoration: none;
   white-space: nowrap;
 }
+.pytexmd-hub-book:hover { color: var(--color-brand-primary); text-decoration: underline; }
+.pytexmd-hub-book:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .pytexmd-hub-links { display: flex; flex: none; align-items: center; gap: 1.35rem; margin-left: auto; }
 .pytexmd-hub-index,
 .pytexmd-hub-index:link,
@@ -217,10 +225,13 @@ body[data-theme="dark"] {
   backdrop-filter: blur(18px) saturate(125%);
   -webkit-backdrop-filter: blur(18px) saturate(125%);
 }
+.sidebar-brand { display: none; }
 .sidebar-search-container,
 .sidebar-search-container:hover,
 .sidebar-search-container:focus-within {
   overflow: hidden;
+  margin-right: 1rem;
+  margin-left: 1rem;
   border: 1px solid var(--hub-line);
   border-radius: 999px;
   background: var(--hub-card) !important;
@@ -420,7 +431,8 @@ body[data-theme="dark"] .content img[src*=".svg"]:not(.only-dark):not([data-dark
 @media (max-width: 40rem) {
   .pytexmd-hub-nav { padding: 0 .9rem; }
   .pytexmd-hub-inner { gap: .75rem; }
-  .pytexmd-hub-book { display: none; }
+  .pytexmd-hub-home { max-width: 25%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pytexmd-hub-index { display: none; }
   .pytexmd-hub-source { display: none; }
   .pytexmd-hub-links { gap: .75rem; }
   .related-pages { flex-direction: column; }

@@ -339,6 +339,40 @@ A & B \\\end{longtable}
         self.assertIn("# `Code`", output)
         self.assertNotIn("PYTEXMDLITERAL", output)
 
+    def test_color_reset_before_para_closes_declaration(self):
+        for color in ("red", "blue"):
+            with self.subTest(color=color):
+                output = self.convert(
+                    "\\color{" + color + "} Notice $x$. \\color{black}\n"
+                    "\\para Ordinary paragraph."
+                ).to_string()
+                self.assertIn(f'<span style="color: {color}"> Notice $x$. </span>', output)
+                self.assertLess(output.index("</span>"), output.index("{admonition}"))
+                self.assertNotIn('color: black', output)
+
+    def test_color_reset_does_not_remove_explicit_colors(self):
+        output = self.convert(
+            r"\textcolor{black}{Explicit black} "
+            r"\colorbox{yellow}{\textcolor{black}{Black on yellow}} "
+            r"{\color{red}Red \color{black}Explicit reset text} "
+            r"{\color{blue}Blue {\color{black}Nested black} blue again}"
+        ).to_string()
+        self.assertIn('color: black">Explicit black</span>', output)
+        self.assertIn('background-color: yellow"><span style="color: black">Black on yellow</span>', output)
+        self.assertIn('color: black">Explicit reset text</span>', output)
+        self.assertIn('color: black">Nested black</span>', output)
+
+    def test_color_reset_ignores_nested_groups_and_math(self):
+        output = self.convert(
+            "\\color{red} $\\color{black}\\para$ "
+            "\\textcolor{black}{Explicit black} "
+            "\\color{black}\n\\para Ordinary paragraph."
+        ).to_string()
+        self.assertIn(r'$\color{black}\para$', output)
+        self.assertIn('color: black">Explicit black</span>', output)
+        self.assertIn('</span> </span>\n', output)
+        self.assertLess(output.rindex('</span>'), output.index('{admonition}'))
+
     def test_footnotes_follow_split_sections(self):
         document = self.convert(r"\section{First}One\footnote{First note.}"
                                 r"\section{Second}Two\footnote{Second note.}")

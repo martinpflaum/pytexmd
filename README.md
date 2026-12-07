@@ -163,6 +163,31 @@ locally with `python -m http.server --directory path/to/website`.
 Use `--hub-url` and `--hub-title` with `pytexmd-html` when generating an
 individual Sphinx site that should link to an existing hub instead.
 
+### Hub styling for an existing Furo project
+
+Install `pytexmd` in the Sphinx build environment (`pip install pytexmd`) and
+add the extension to the project's `conf.py`:
+
+```python
+extensions = ["pytexmd.sphinx_hub_book"]  # retain any other extensions
+html_theme = "furo"
+hub_book_url = "/library/"  # or an absolute https:// URL
+hub_book_title = "Library"
+hub_book_book_title = "My Book"  # optional; defaults to project
+hub_book_source_url = "https://example.org/source"  # optional
+hub_book_source_label = "Sources"  # optional
+```
+
+Build normally with `sphinx-build -b html source build/html`. The default back
+link is `/` and its label is `Home`. URLs must be root-relative (not `//`)
+or absolute HTTP(S); root-relative URLs refer to the host root, not the build
+directory. The extension adds a navigation bar and the shared hub CSS and JS;
+it does not generate a hub, a Books link, or dark diagram variants. It targets
+Furo HTML pages, not other themes or non-HTML output. It overrides Furo's
+`page.html`; a project overriding that template must integrate the navigation
+itself. Existing Furo announcements are retained. The hub importer remains a
+separate postprocessing workflow; avoid combining it with this extension.
+
 Inkscape PDF+LaTeX figures referenced with `\import{directory}{figure.pdf_tex}`
 or `\input{figure.pdf_tex}` are not compiled by default. A warning and a visible
 placeholder are produced, with a clearly marked companion SVG or PDF if available;

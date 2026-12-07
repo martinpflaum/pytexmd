@@ -774,15 +774,37 @@ class CommandSearcher(core.Searcher):
                 # A declaration applies to the remainder of the current group.
                 depth = 0
                 end = len(rest)
+                reset_end = None
+                math_ranges = iter(self.math_pattern.finditer(rest))
+                math = next(math_ranges, None)
                 for index, char in enumerate(rest):
-                    if char == "{":
+                    while math and index >= math.end():
+                        math = next(math_ranges, None)
+                    if math and math.start() <= index:
+                        continue
+                    backslashes = 0
+                    if char in "\\{}":
+                        previous = index - 1
+                        while previous >= 0 and rest[previous] == "\\":
+                            backslashes += 1
+                            previous -= 1
+                    escaped = backslashes % 2 == 1
+                    # A black reset immediately before a paragraph restores the
+                    # surrounding foreground, rather than wrapping a block in spans.
+                    if depth == 0 and color.lower() != "black" and char == "\\" and not escaped:
+                        reset = re.match(r"\\color\s*\{\s*black\s*\}(?=\s*\\para(?![A-Za-z]))", rest[index:])
+                        if reset:
+                            end = index
+                            reset_end = index + reset.end()
+                            break
+                    if char == "{" and not escaped:
                         depth += 1
-                    elif char == "}":
+                    elif char == "}" and not escaped:
                         if depth == 0:
                             end = index
                             break
                         depth -= 1
-                value, rest = rest[:end], rest[end:]
+                value, rest = rest[:end], rest[reset_end if reset_end is not None else end:]
             else:
                 value, rest = argument(rest)
             return pre, Wrapped(value, parent, f'<span style="{property_name}: {color}">', "</span>"), rest

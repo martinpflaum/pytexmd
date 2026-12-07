@@ -2,6 +2,8 @@ import contextlib
 import io
 import json
 import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -166,6 +168,23 @@ class HubTests(unittest.TestCase):
         css = (templates / "hub-book.css").read_text(encoding="utf-8")
         self.assertIn(".related-pages a.prev-page { order: 0;", css)
         self.assertIn(".related-pages a.next-page { order: 1;", css)
+
+    def test_sidebar_hides_brand_and_insets_search(self):
+        css = (Path(__file__).parents[1] / "pytexmd/templates/hub-book.css").read_text(encoding="utf-8")
+        self.assertNotIn('content: "Book home"', css)
+        self.assertIn('.sidebar-brand { display: none; }', css)
+        self.assertNotIn('.pytexmd-hub-book { display: none;', css)
+        self.assertIn('margin-right: 1rem;', css)
+        self.assertIn('margin-left: 1rem;', css)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for JavaScript behavior tests")
+    def test_book_scroll_behavior(self):
+        root = Path(__file__).parents[1]
+        subprocess.run(
+            [shutil.which("node"), str(root / "tests/hub_book_scroll.js"),
+             str(root / "pytexmd/templates/hub-book.js")],
+            check=True,
+        )
 
     def test_book_header_typography_matches_hub(self):
         templates = Path(__file__).parents[1] / "pytexmd" / "templates"

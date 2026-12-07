@@ -199,6 +199,7 @@ def _inject_book_chrome(
     source: str,
     *,
     hub_href: str,
+    book_href: str,
     css_href: str,
     script_href: str,
     hub_title: str,
@@ -248,7 +249,7 @@ def _inject_book_chrome(
         '<label class="pytexmd-hub-menu" for="__navigation" aria-label="Toggle book navigation">'
         '<span class="icon"><svg><use href="#svg-menu"></use></svg></span></label>'
         f'<a class="pytexmd-hub-home" href="{escaped_hub_href}">{html.escape(hub_title)}</a>'
-        f'<span class="pytexmd-hub-book">{html.escape(book_title)}</span>'
+        f'<a class="pytexmd-hub-book" href="{html.escape(book_href, quote=True)}">{html.escape(book_title)}</a>'
         '<span class="pytexmd-hub-links">'
         f'<a class="pytexmd-hub-index" href="{escaped_hub_href}#books">Books</a>'
         + source_link
@@ -457,6 +458,7 @@ def _copy_book(
         updated = _inject_book_chrome(
             source,
             hub_href=_relative_url(output / "index.html", page.parent),
+            book_href=_relative_url(destination / "index.html", page.parent),
             css_href=_relative_url(css_path, page.parent),
             script_href=_relative_url(script_path, page.parent),
             hub_title=hub_title,
