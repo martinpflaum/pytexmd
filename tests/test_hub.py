@@ -23,6 +23,8 @@ PAGE = """<!doctype html>
 </header>
 <div class="announcement"><aside class="announcement-content"><a href="old">Old</a></aside></div>
 <div class="page"><article>Book content</article></div>
+<footer>Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+<a href="https://github.com/pradyunsg/furo">Furo</a></footer>
 </body></html>
 """
 
@@ -94,6 +96,7 @@ class HubTests(unittest.TestCase):
             self.assertNotIn('class="pytexmd-hub-toc"', page)
             self.assertEqual(page.count('class="pytexmd-hub-theme-toggle"'), 1)
             self.assertEqual(page.count("hub-book.js"), 1)
+            self.assertIn('Compiled to HTML with <a href="https://github.com/martinpflaum/pytexmd">PyTeXmd</a>', page)
             self.assertNotIn('class="theme-toggle"', page)
             self.assertNotIn('class="pytexmd-hub-index"', page)
             self.assertIn('<a class="pytexmd-hub-home" href="../../index.html">Test Library</a>', page)
@@ -102,6 +105,7 @@ class HubTests(unittest.TestCase):
             self.assertIn('href="../../index.html"', page)
             self.assertIn('href="../../_static/hub-book.css"', page)
             self.assertIn('src="../../_static/hub-book.js"', page)
+            self.assertIn('src="../../_static/pytexmd-lists.js"', page)
             self.assertTrue((output / "_static" / "hub-book.js").is_file())
             nested = (book / "guide" / "page.html").read_text(encoding="utf-8")
             self.assertIn('href="../../../index.html"', nested)
@@ -216,11 +220,18 @@ class HubTests(unittest.TestCase):
                 '<button data-book-theme-toggle><span data-theme-label></span></button>'
                 '<div class="only-light">light</div><div class="only-dark">dark</div>'
                 '<div class="page"><aside class="sidebar-drawer"></aside><div class="main">'
-                '<main class="content" style="width: 50%"><footer></footer></main>'
+                '<main class="content" style="width: 50%"><article>'
+                '<dl class="simple myst" id="numbered"><dt>(1)</dt><dd><p>First line</p><p>Next paragraph</p></dd></dl>'
+                '<dl class="simple myst" id="definition"><dt>Definition term</dt><dd><p>Explanation</p></dd></dl>'
+                '</article><footer></footer></main>'
                 '<aside class="toc-drawer">Page contents</aside></div></div>'
                 '<script>Date = class extends Date { constructor() { super(2024, 11, 1); } };</script>'
                 f'<script src="{script.as_uri()}"></script>'
-                '<script>const main = document.querySelector(".main"); document.body.dataset.result = '
+                f'<script src="{script.with_name("pytexmd-lists.js").as_uri()}"></script>'
+                '<script>const main = document.querySelector(".main");'
+                'const label = document.querySelector("#numbered dt").getBoundingClientRect();'
+                'const text = document.querySelector("#numbered dd p").getBoundingClientRect();'
+                'document.body.dataset.result = '
                 '[matchMedia("(prefers-color-scheme: dark)").matches,'
                 'getComputedStyle(document.body).getPropertyValue("--color-foreground-primary").trim(),'
                 'getComputedStyle(document.querySelector(".only-light")).display,'
@@ -232,6 +243,8 @@ class HubTests(unittest.TestCase):
                 'Math.abs(parseFloat(getComputedStyle(main, "::after").width) - main.getBoundingClientRect().width) < 1,'
                 'getComputedStyle(main, "::after").backgroundImage.includes("christmas-snowdrifts.png"),'
                 'getComputedStyle(document.querySelector(".toc-drawer")).display,'
+                'Math.abs(label.top - text.top) < 1 && label.right < text.left,'
+                '!document.querySelector("#definition").classList.contains("pytexmd-enumeration"),'
                 'document.documentElement.scrollWidth === document.documentElement.clientWidth'
                 '].join("|");</script></body>',
                 encoding="utf-8",
@@ -243,7 +256,7 @@ class HubTests(unittest.TestCase):
                  "--user-data-dir=" + str(Path(directory) / "profile"), "--dump-dom", page.as_uri()],
                 capture_output=True, text=True, timeout=60, check=True,
             )
-            self.assertIn('data-result="true|#32261c|block|none|Christmas|none|rgb(246, 236, 217)|true|true|true|none|true"', result.stdout)
+            self.assertIn('data-result="true|#32261c|block|none|Christmas|none|rgb(246, 236, 217)|true|true|true|none|true|true|true"', result.stdout)
 
     @unittest.skipUnless(os.environ.get("PYTEXMD_TEST_BROWSER"), "PYTEXMD_TEST_BROWSER is not set")
     def test_christmas_admonition_styles_in_browser(self):

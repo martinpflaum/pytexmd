@@ -128,6 +128,23 @@ body[data-theme="christmas"] .admonition > .admonition-title::before {
 /* Keep the scene in Furo's main pane, with the navigation drawer alongside it. */
 body[data-theme="christmas"] .page > .main {
   flex-wrap: wrap;
+  align-content: space-between;
+}
+
+@media screen {
+  :root[data-theme="christmas"] body {
+    display: flex;
+    flex-direction: column;
+  }
+
+  :root[data-theme="christmas"] .site-footer { margin-block-start: auto; }
+
+  body[data-theme="christmas"] > .pytexmd-hub-nav { box-sizing: border-box; }
+
+  body[data-theme="christmas"] > .page {
+    min-height: calc(100vh - var(--pytexmd-hub-height, 0px));
+    min-height: calc(100dvh - var(--pytexmd-hub-height, 0px));
+  }
 }
 
 :root[data-theme="christmas"] .site-footer::after,

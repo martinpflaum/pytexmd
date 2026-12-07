@@ -195,13 +195,21 @@ def _relative_url(target: Path, start_dir: Path) -> str:
     return Path(os.path.relpath(target, start_dir)).as_posix()
 
 
+_FURO_CREDIT = re.compile(
+    r'Made with\s+(?:<a href="https://www\.sphinx-doc\.org/">Sphinx</a>\s+and\s+)?'
+    r'<a class="muted-link" href="https://pradyunsg\.me">@pradyunsg</a>\'s\s+'
+    r'<a href="https://github\.com/pradyunsg/furo">Furo</a>'
+)
+_PYTEXMD_CREDIT = 'Compiled to HTML with <a href="https://github.com/martinpflaum/pytexmd">PyTeXmd</a>'
+
+
 def _inject_book_chrome(
     source: str,
     *,
     hub_href: str,
     book_href: str,
     css_href: str,
-    script_href: str,
+    script_hrefs: Iterable[str],
     hub_title: str,
     book_title: str,
     source_url: str = "",
@@ -209,6 +217,7 @@ def _inject_book_chrome(
     dark_diagrams_default: str | None = None,
 ) -> str:
     """Add a hub bar to a built Sphinx page, replacing a Furo announcement."""
+    source = _FURO_CREDIT.sub(_PYTEXMD_CREDIT, source, count=1)
     # Current PyTeXmd/Furo builds may already have an announcement pointing at
     # a different output layout. Replace it instead of displaying two bars.
     source = re.sub(
@@ -224,12 +233,13 @@ def _inject_book_chrome(
     source = re.sub(r'<nav class="pytexmd-hub-nav".*?</nav>', "", source, count=1, flags=re.DOTALL)
     source = re.sub(r'<link rel="stylesheet" href="[^"]*/hub-book\.css">\s*', "", source, count=1)
     source = re.sub(
-        r'<script\b(?=[^>]*\bsrc="[^"]*/hub-book\.js(?:[?#][^"]*)?")[^>]*>\s*</script>\s*',
+        r'<script\b(?=[^>]*\bsrc="[^"]*/(?:hub-book|pytexmd-lists)\.js(?:[?#][^"]*)?")[^>]*>\s*</script>\s*',
         "",
         source,
     )
     stylesheet = f'<link rel="stylesheet" href="{html.escape(css_href, quote=True)}">'
-    script = f'<script src="{html.escape(script_href, quote=True)}" defer></script>'
+    scripts = "".join(f'<script src="{html.escape(href, quote=True)}" defer></script>\n'
+                      for href in script_hrefs)
     escaped_hub_href = html.escape(hub_href, quote=True)
     source_link = ""
     if source_url:
@@ -257,7 +267,7 @@ def _inject_book_chrome(
     )
     head = re.search(r"</head\s*>", source, flags=re.IGNORECASE)
     if head:
-        source = source[:head.start()] + stylesheet + "\n" + script + "\n" + source[head.start():]
+        source = source[:head.start()] + stylesheet + "\n" + scripts + source[head.start():]
     body = re.search(r"<body(?:\s[^>]*)?>", source, flags=re.IGNORECASE)
     if body:
         source = source[:body.end()] + "\n" + navigation + source[body.end():]
@@ -434,7 +444,7 @@ def _copy_book(
 ) -> None:
     shutil.copytree(project.html_dir, destination)
     css_path = output / "_static" / "hub-book.css"
-    script_path = output / "_static" / "hub-book.js"
+    script_paths = [output / "_static" / name for name in ("hub-book.js", "pytexmd-lists.js")]
     variant_cache: dict[Path, bool] = {}
     for page in destination.rglob("*.html"):
         try:
@@ -456,7 +466,7 @@ def _copy_book(
             hub_href=_relative_url(output / "index.html", page.parent),
             book_href=_relative_url(destination / "index.html", page.parent),
             css_href=_relative_url(css_path, page.parent),
-            script_href=_relative_url(script_path, page.parent),
+            script_hrefs=(_relative_url(path, page.parent) for path in script_paths),
             hub_title=hub_title,
             book_title=project.title,
             source_url=source_url,
@@ -530,6 +540,8 @@ def generate_hub(
     (static / "hub-book.css").write_text(_read_template("hub-book.css"), encoding="utf-8")
     (static / "hub-book.js").write_text(_read_template("hub-book.js"), encoding="utf-8")
     (static / "hub.js").write_text(_read_template("hub.js"), encoding="utf-8")
+    for asset in _TEMPLATE_DIR.glob("pytexmd-lists.*"):
+        shutil.copyfile(asset, static / asset.name)
     for asset in _TEMPLATE_DIR.glob("christmas-*"):
         shutil.copyfile(asset, static / asset.name)
 

@@ -136,6 +136,7 @@ def create_config_file(
         static_dir.mkdir(exist_ok=True)
         templates = Path(__file__).parent / "templates"
         for asset in (templates / "pytexmd.css", templates / "pytexmd-theme.js",
+                      *templates.glob("pytexmd-lists.*"),
                       *templates.glob("christmas-*")):
             shutil.copyfile(asset, static_dir / asset.name)
 

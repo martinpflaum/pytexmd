@@ -133,7 +133,7 @@ html_title = project
 html_show_copyright = False
 html_static_path = ['_static']
 html_css_files = ['pytexmd.css']
-html_js_files = ['pytexmd-theme.js']
+html_js_files = ['pytexmd-theme.js', ('pytexmd-lists.js', {'defer': 'defer'})]
 
 # sphinxcontrib-tikz always emits its closing </div>, even when rendering
 # failed before the matching opening element was written. That malformed HTML

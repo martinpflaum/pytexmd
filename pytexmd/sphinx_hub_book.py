@@ -42,7 +42,7 @@ def _copy_assets(app, exception):
     if exception is None and app.builder.format == "html":
         static = Path(app.outdir) / "_static"
         static.mkdir(parents=True, exist_ok=True)
-        for name in ("hub-book.css", "hub-book.js"):
+        for name in ("hub-book.css", "hub-book.js", "pytexmd-lists.css", "pytexmd-lists.js"):
             copy_asset_file(str(_TEMPLATES / name), str(static / name))
         for asset in _TEMPLATES.glob("christmas-*"):
             copy_asset_file(str(asset), str(static / asset.name))
@@ -59,4 +59,5 @@ def setup(app):
     app.connect("build-finished", _copy_assets)
     app.add_css_file("hub-book.css", priority=900)
     app.add_js_file("hub-book.js", defer="defer", priority=900)
+    app.add_js_file("pytexmd-lists.js", defer="defer", priority=900)
     return {"parallel_read_safe": True, "parallel_write_safe": True}

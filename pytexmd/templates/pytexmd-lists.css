@@ -1,0 +1,23 @@
+/* MyST renders custom LaTeX enumeration markers as definition terms. */
+dl.myst.pytexmd-enumeration {
+  display: grid;
+  grid-template-columns: minmax(2.5em, max-content) minmax(0, 1fr);
+  gap: .45em .65em;
+  margin-block: .65em;
+}
+
+dl.myst.pytexmd-enumeration > dt {
+  grid-column: 1;
+  margin: 0;
+  text-align: end;
+  font-weight: normal;
+}
+
+dl.myst.pytexmd-enumeration > dd {
+  grid-column: 2;
+  min-width: 0;
+  margin: 0;
+}
+
+dl.myst.pytexmd-enumeration > dd > p:first-child { margin-block-start: 0; }
+dl.myst.pytexmd-enumeration > dd > p:last-child { margin-block-end: 0; }
