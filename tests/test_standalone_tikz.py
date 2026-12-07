@@ -12,10 +12,24 @@ from sphinx.cmd.build import build_main
 from pytexmd.core import process_file
 from pytexmd.filter import string_to_tree
 from pytexmd.filter.assets import copy_tikz_graphics
+from pytexmd.filter.extended import _picture_wrapper
 from pytexmd.sphinx_doc import create_config_file, standalone_tikz_preamble
 
 
 class StandaloneTikzTests(unittest.TestCase):
+    def test_picture_bounds_only_expand_proven_overflow(self):
+        plain = _picture_wrapper(r"(150,50)(-60,40)\put(20,50){x}")
+        self.assertNotIn(r"\path", plain)
+        picture = _picture_wrapper(r"(150,50)(-60,40)\put(133,40){label}")
+        self.assertIn(r"(-15\unitlength,-5\unitlength) rectangle (343\unitlength,55\unitlength)", picture)
+        repeated = _picture_wrapper(r"(10,10)\multiput(1,2)(-3,0){3}{x}")
+        self.assertIn(r"(-15\unitlength,-1\unitlength) rectangle (11\unitlength,11\unitlength)", repeated)
+        curve = _picture_wrapper(r"(10,10)\qbezier[50](0,0)(5,30)(10,0)")
+        self.assertIn(r"(-1\unitlength,-1\unitlength) rectangle (11\unitlength,25\unitlength)", curve)
+        self.assertNotIn(r"\path", _picture_wrapper(r"(10,10)\qbezier(0,0)(5,15)(10,0)"))
+        self.assertNotIn(r"\path", _picture_wrapper(r"(\width,10)\put(100,0){x}"))
+        self.assertNotIn(r"\path", _picture_wrapper(r"(10,10)\put(\x,0){x}"))
+
     def test_font_settings_are_allowlisted_and_standalone_only(self):
         source = ("% \\usepackage{evil}\n"
                   r"\documentclass[border=2mm,11pt]{standalone}"

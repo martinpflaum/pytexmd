@@ -169,6 +169,59 @@ def _legacy_square_diagram(content):
             + r" \\ " + f"{bottom[0]} {right_bottom} & {bottom[2]}" + "}")
 
 
+def _picture_wrapper(content):
+    """Expand a picture's crop only where literal coordinates prove overflow.
+
+    Unknown expressions are left to the original TeX picture box. The extra
+    dimension on an overflowing side accommodates labels and stroke ink whose
+    extents cannot be determined from coordinates alone.
+    """
+    number = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)"
+    pair = rf"\(\s*({number})\s*,\s*({number})\s*\)"
+    header = re.match(rf"\s*{pair}\s*(?:{pair})?", content)
+    bounds = None
+    if header:
+        width, height = map(float, header.group(1, 2))
+        x, y = (map(float, header.group(3, 4)) if header.group(3) is not None else (0., 0.))
+        if width > 0 and height > 0:
+            points = []
+            body = re.sub(r"(?m)(?<!\\)%[^\n]*", "", content[header.end():])
+            for match in re.finditer(rf"\\put\s*{pair}", body):
+                points.append(tuple(map(float, match.group(1, 2))))
+            for match in re.finditer(rf"\\multiput\s*{pair}\s*{pair}\s*\{{\s*(\d+)\s*\}}", body):
+                px, py, dx, dy = map(float, match.group(1, 2, 3, 4))
+                count = int(match.group(5))
+                if count:
+                    points.extend(((px, py), (px + (count - 1) * dx, py + (count - 1) * dy)))
+            for match in re.finditer(rf"\\qbezier\s*(?:\[\s*\d+\s*\]\s*)?{pair}\s*{pair}\s*{pair}", body):
+                values = list(map(float, match.groups()))
+                p0, p1, p2 = list(zip(values[::2], values[1::2]))
+                points.extend((p0, p2))
+                for axis in (0, 1):
+                    denominator = p0[axis] - 2 * p1[axis] + p2[axis]
+                    if denominator:
+                        t = (p0[axis] - p1[axis]) / denominator
+                        if 0 < t < 1:
+                            points.append(tuple((1 - t) ** 2 * p0[i] + 2 * (1 - t) * t * p1[i] + t ** 2 * p2[i] for i in (0, 1)))
+            if points:
+                left = min(0., min(px for px, _ in points) - x)
+                right = max(width, max(px for px, _ in points) - x)
+                bottom = min(0., min(py for _, py in points) - y)
+                top = max(height, max(py for _, py in points) - y)
+                if (left, right, bottom, top) != (0., width, 0., height):
+                    bounds = (left - (width if left < 0 else width * .1),
+                              bottom - (height if bottom < 0 else height * .1),
+                              right + (width if right > width else width * .1),
+                              top + (height if top > height else height * .1))
+    picture = r"\begin{picture}" + content + r"\end{picture}"
+    if bounds is None:
+        return r"\begin{tikzpicture}\node[inner sep=0pt]{" + picture + r"};\end{tikzpicture}"
+    left, bottom, right, top = bounds
+    return (r"\begin{tikzpicture}\node[anchor=south west,inner sep=0pt] at (0,0){" + picture
+            + rf"}};\path ({left:g}\unitlength,{bottom:g}\unitlength) rectangle "
+              rf"({right:g}\unitlength,{top:g}\unitlength);\end{{tikzpicture}}")
+
+
 def protect_literals(source, render=True):
     """Hide code and drawings before comment stripping and macro expansion.
 
@@ -244,10 +297,10 @@ def protect_literals(source, render=True):
                             + r"\begin{tikzpicture}\node[inner sep=0pt]{$" + converted_source
                             + r"$};\end{tikzpicture}" + "\n```\n\n")
             elif env.startswith("tikz") or env in {"picture", "forest"}:
-                content = rf"\begin{{{env}}}" + content + rf"\end{{{env}}}"
                 if env == "picture":
-                    content = (r"\begin{tikzpicture}\node[inner sep=0pt]{" + content
-                               + r"};\end{tikzpicture}")
+                    content = _picture_wrapper(content)
+                else:
+                    content = rf"\begin{{{env}}}" + content + rf"\end{{{env}}}"
                 rendered = "\n\n```{tikz}\n\n" + content + "\n```\n\n"
             else:
                 rendered = code_block(content, language)
