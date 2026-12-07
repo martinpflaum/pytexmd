@@ -8,7 +8,8 @@ __all__ = ["process_file"]
 import os
 import json
 from pathlib import Path
-from pybtex.database import parse_file as parse_bibliography
+from pybtex.database.input.bibtex import Parser as BibtexParser, UndefinedMacro
+from pybtex.exceptions import PybtexError
 from .filter import process_string
 from .file_loader import load_tex_file, convert_bbl_to_bib
 from .sphinx_doc import create_sphinx_documentation, make_html, create_config_file
@@ -133,8 +134,30 @@ def process_file(
                 print(f"Warning: could not copy {abs_path}: {exc}")
 
     citation_keys = set()
+    usable_bib_names = []
     for name in copied_bib_names:
-        citation_keys.update(parse_bibliography(os.path.join(source_folder, name), encoding="utf-8").entries)
+        path = os.path.join(source_folder, name)
+
+        class RecoveringBibtexParser(BibtexParser):
+            def handle_error(self, error):
+                if isinstance(error, UndefinedMacro):
+                    print(f"Warning: {path}: {error}; undefined string value omitted")
+                    self.recovered = True
+                else:
+                    super().handle_error(error)
+
+        parser = RecoveringBibtexParser(encoding="utf-8")
+        parser.recovered = False
+        try:
+            bibliography = parser.parse_file(path)
+            if parser.recovered:
+                bibliography.to_file(path, bib_format="bibtex", encoding="utf-8")
+        except (PybtexError, OSError, UnicodeError) as exc:
+            print(f"Warning: could not parse bibliography {path}: {exc}; skipping file")
+            continue
+        citation_keys.update(bibliography.entries)
+        usable_bib_names.append(name)
+    copied_bib_names = usable_bib_names
     sections = process_string(
         source_folder, file_string, depth, output_suffix,
         latex_numbering=latex_numbering, project_title=project_name,

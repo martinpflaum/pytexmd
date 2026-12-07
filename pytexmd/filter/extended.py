@@ -383,23 +383,23 @@ def protect_literals(source, render=True):
         # Read configuration only outside code, comments, and drawing bodies.
         clean = re.sub(r"(?m)(?<!\\)%[^\n]*", "", tokenized)
         declarations = {"newcommand", "renewcommand", "providecommand", "def"}
-        for match in re.finditer(r"\\(usetikzlibrary|tikzset|tikzstyle|pgfplotsset|pgfkeys|forestset|newcommand|renewcommand|providecommand|def|xyoption|Use[A-Za-z]*Twocells)(?![A-Za-z])", clean):
+        def collect_setup(match):
             rest = clean[match.end():].lstrip()
             if match.group(1) == "xyoption":
                 value, rest = argument(rest)
                 xy_styles.append(r"\xyoption{" + value + "}")
-                continue
+                return
             if re.fullmatch(r"Use[A-Za-z]*Twocells", match.group(1)):
                 xy_styles.append(match.group())
-                continue
+                return
             if match.group(1) == "tikzstyle":
                 name, rest = argument(rest)
                 rest = rest.lstrip()
                 if not rest.startswith("=") or not rest[1:].lstrip().startswith("["):
-                    continue
+                    return
                 value, rest = argument(rest[1:], "[", "]")
                 styles.append(r"\tikzstyle{" + name + "}=[" + value + "]")
-                continue
+                return
             if match.group(1) in declarations:
                 rest = rest.removeprefix("*").lstrip()
                 command = re.match(r"\\(?:[A-Za-z@]+|.)", rest)
@@ -417,7 +417,7 @@ def protect_literals(source, render=True):
                     # replacement body, not a newcommand-style argument count.
                     opening = re.search(r"(?<!\\)\{", rest)
                     if opening is None:
-                        continue
+                        return
                     _, rest = argument(rest[opening.start():])
                 else:
                     _, rest = optional(rest)
@@ -432,6 +432,11 @@ def protect_literals(source, render=True):
                 forest_styles.append(r"\forestset{" + value + "}")
             elif match.group(1) != "pgfkeys" or re.match(r"\s*/pgf/number format(?:/|\s*[,=]|\s*$)", value):
                 styles.append("\\" + match.group(1) + "{" + value + "}")
+        for match in re.finditer(r"\\(usetikzlibrary|tikzset|tikzstyle|pgfplotsset|pgfkeys|forestset|newcommand|renewcommand|providecommand|def|xyoption|Use[A-Za-z]*Twocells)(?![A-Za-z])", clean):
+            try:
+                collect_setup(match)
+            except ValueError:
+                continue
         libs = "\n:libs: " + ", ".join(dict.fromkeys(libraries)) if libraries else ""
         protected.libraries = libs
         command_token = re.compile(r"\\[A-Za-z@]+")
@@ -887,15 +892,24 @@ class EnvironmentSearcher(core.Searcher):
         if name == "preview":
             return pre, Wrapped(content, parent), post
         if name == "minipage":
-            _, content = optional(content)
-            _, content = argument(content)
+            original = content
+            try:
+                for _ in range(3):
+                    _, content = optional(content)
+                _, content = argument(content)
+            except ValueError:
+                report(parent.search_class(core.Document), match.group(), "Invalid minipage arguments were preserved")
+                content = original
             return pre, Wrapped(content, parent), post
         if name == "scriptsize":
             return pre, Wrapped(content, parent), post
         if name == "mdframed":
             _, content = optional(content)
         if name == "description":
-            _, content = optional(content)
+            try:
+                _, content = optional(content)
+            except ValueError:
+                report(parent.search_class(core.Document), match.group(), "Unclosed description option was preserved")
             return pre, Description(content, parent), post
         if name in ("quote", "quotation"):
             return pre, Quote(content, parent), post
@@ -914,7 +928,12 @@ class Description(Wrapped):
         last = 0
         for match in outer_list_items(content):
             pieces.append(content[last:match.start()])
-            title, tail = optional(content[match.end():])
+            try:
+                title, tail = optional(content[match.end():])
+            except ValueError:
+                pieces.append(content[match.start():match.end()])
+                last = match.end()
+                continue
             consumed = len(content[match.end():]) - len(tail)
             pieces.append("\n\n**" + title + "**\n\n")
             last = match.end() + consumed

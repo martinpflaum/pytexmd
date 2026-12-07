@@ -125,11 +125,18 @@ def copy_graphics(source, input_file, source_folder, image_files):
     root = Path(input_file).resolve().parent
     destination = Path(source_folder) / "_pytexmd_assets"
     search_paths = [root]
-    for match in re.finditer(r"\\graphicspath(?![A-Za-z])", source):
-        paths, _ = argument(source[match.end():])
-        while paths.strip():
-            path, paths = argument(paths)
-            search_paths.append(root / path)
+    scan, _ = protect_literals(source, render=False)
+    scan = re.sub(r"(?m)(?<!\\)%[^\n]*", "", scan)
+    for match in re.finditer(r"\\graphicspath(?![A-Za-z])", scan):
+        try:
+            paths, _ = argument(scan[match.end():])
+            parsed = []
+            while paths.strip(" \t\r\n,"):
+                path, paths = argument(paths.lstrip(" \t\r\n,"))
+                parsed.append(root / path)
+            search_paths.extend(parsed)
+        except ValueError:
+            continue
     image_paths = [Path(path) for path in image_files.values()]
     extensions = (".png", ".jpg", ".jpeg", ".svg", ".pdf", ".eps", ".gif")
     # Opaque code must not cause resource lookups or be rewritten.

@@ -42,6 +42,27 @@ def _display_content(children):
     return "\n".join(line for line in content.splitlines() if line.strip()).strip()
 
 
+def _equation_rows(content):
+    """Return top-level rows paired with their original row separators."""
+    from .extended import optional
+    from .tables import split_top_level
+
+    parts = split_top_level(content, r"\\")
+    rows = []
+    position = 0
+    for index, row in enumerate(parts):
+        position += len(row)
+        separator = ""
+        if index < len(parts) - 1:
+            start = position
+            position += 2
+            _, tail = optional(content[position:])
+            position = len(content) - len(tail)
+            separator = content[start:position]
+        rows.append((row, separator))
+    return rows
+
+
 _REPEATED_FONT = _re.compile(r"(\\(?:mathbb|mathcal|mathfrak|mathrm|mathbf))\s+(?=\1\s*\{)")
 
 class EquationLabel(Element):
@@ -289,12 +310,11 @@ class DefaultEquation(Element):
         self.label = label.strip()
 
     def apply_numbers(self, step):
-        from .tables import split_top_level
-        rows = (split_top_level(self.equation_source, r"\\")
-                if self.row_environment else [self.equation_source])
+        rows = (_equation_rows(self.equation_source)
+                if self.row_environment else [(self.equation_source, "")])
         labels = iter(node.label for node in self.all_childs() if isinstance(node, EquationLabel))
         tags = []
-        for row in rows:
+        for row, _ in rows:
             explicit = _handwritten_tag(row)
             suppressed = _re.search(r"\\(?:nonumber|notag)\b", row)
             tag = explicit or (step() if row.strip() and not suppressed else "")
@@ -314,13 +334,13 @@ class DefaultEquation(Element):
             pre += f"({label})=\n"
         out = _display_content(self.children)
         if self.tags is not None:
-            from .tables import split_top_level
-
-            rows = split_top_level(out, r"\\") if self.row_environment else [out]
-            out = " \\\\ ".join(
+            rows = _equation_rows(out) if self.row_environment else [(out, "")]
+            out = " ".join(
                 _re.sub(r"\\(?:nonumber|notag)\b", "", row).strip()
-                + (rf"\tag{{{tag}}}" if tag else "")
-                for row, tag in zip(rows, self.tags)
+                + (rf"\tag{{{self.tags[index]}}}"
+                   if index < len(self.tags) and self.tags[index] else "")
+                + (" " + separator if separator else "")
+                for index, (row, separator) in enumerate(rows)
             )
         if self.row_environment or self.environment.rstrip("*") == "multline":
             env = self.environment.rstrip("*")
@@ -473,12 +493,13 @@ class DefaultEquationSearcher():
 
         # Multiple labels: split rows on \\ (LaTeX row separator) and group
         # each run of rows up-to-and-including the labeled row into its own block.
-        rows = content.split("\\\\")
+        rows = _equation_rows(content)
         blocks: list = []
         current: list = []
-        for row in rows:
-            current.append(row)
-            if "\\label" in row:
+        for row, separator in rows:
+            current.append((row, separator))
+            # A spaced row break must remain between rows in the same block.
+            if "\\label" in row and not separator[2:].strip():
                 blocks.append(current)
                 current = []
         if current:  # trailing unlabeled rows
@@ -486,7 +507,10 @@ class DefaultEquationSearcher():
 
         container = MultiEquationElement(parent)
         for block_rows in blocks:
-            block_content = "\\begin{aligned} " + " \\\\ ".join(block_rows) + " \\end{aligned}"
+            block_content = "\\begin{aligned} " + "".join(
+                row + (separator if index < len(block_rows) - 1 or separator[2:].strip() else "")
+                for index, (row, separator) in enumerate(block_rows)
+            ) + " \\end{aligned}"
             sub_eq = DefaultEquation(block_content.strip(), container, self.begin, self.end)
             sub_eq.expand([EquationLabel])
             sub_eq = apply_latex_protection(sub_eq)

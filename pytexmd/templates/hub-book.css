@@ -286,11 +286,6 @@ body[data-theme="dark"] {
   text-decoration: none;
   transition: border-color .15s, background-color .15s;
 }
-.content .toctree-wrapper > ul > li > a::after {
-  content: "\2192";
-  float: right;
-  color: var(--color-brand-primary);
-}
 .content .toctree-wrapper > ul > li > a:hover {
   border-color: var(--hub-accent-bright);
   background: var(--hub-secondary);

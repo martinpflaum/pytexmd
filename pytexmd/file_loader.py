@@ -43,9 +43,11 @@ _SOURCE_DIRECTIVES = regex.compile(
     r"(?:\\begin\{(?P<literal>verbatim\*?|Verbatim\*?|lstlisting|minted)\}.*?\\end\{(?P=literal)\}"
     r"|\\verb\*?(?P<delimiter>[^\sA-Za-z]).*?(?P=delimiter)"
     r"|(?<!\\)(?:\\\\)*%[^\n]*"
+    r"|(?<!\\)\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand)\*?\s*(?:\{\s*\\[A-Za-z@]+\s*\}|\\[A-Za-z@]+)\s*(?:\[[^\]\n]*\]\s*){0,2}(?&group)"
+    r"|(?<!\\)\\(?:def|gdef|edef|xdef)\s*\\[A-Za-z@]+[^{}\n]*(?&group)"
     r"|(?<!\\)\\IfFileExists\s*(?P<test>(?&group))\s*(?P<yes>(?&group))\s*(?P<no>(?&group))"
-    r"|(?<!\\)\\import\s*\{(?P<import_dir>[^{}\n]*)\}\s*\{(?P<import_name>[^{}\n]+(?i:\.pdf_tex))\}"
-    r"|(?<!\\)\\(?:input|include)\s*\{(?P<input>[^{}\n]+)\})"
+    r"|(?<!\\)\\(?P<import_cmd>import|subimport|inputfrom|subinputfrom|includefrom|subincludefrom)\s*\{(?P<import_dir>[^{}\n]*)\}\s*\{(?P<import_name>[^{}\n]+)\}"
+    r"|(?<!\\)\\(?P<input_cmd>input|include|subfile)\s*\{(?P<input>[^{}\n]+)\})"
     r"(?(DEFINE)(?P<group>\{(?:\\[{}%]|%[^\n]*|[^{}%\\]+|\\(?![{}%])|(?&group))*\}))",
     regex.DOTALL,
 )
@@ -283,20 +285,27 @@ def load_tex_file(file_name: str, exclude_directories=()) -> LatexFile:
 
     _resolved_input_dirs: set[str] = set()
 
-    def expand_inputs(source: str, current_file: str, active: tuple[str, ...]) -> str:
+    def expand_inputs(source: str, current_file: str, active: tuple[str, ...], import_dir: str) -> str:
         def expand(match):
             if match["test"] is not None:
+                if "#" in match["test"] or "\\" in match["test"]:
+                    return match[0]
                 try:
                     input_to_filename(match["test"][1:-1].strip(), current_file)
                 except FileNotFoundError:
                     branch = match["no"]
                 else:
                     branch = match["yes"]
-                return expand_inputs(branch[1:-1], current_file, active)
+                return expand_inputs(branch[1:-1], current_file, active, import_dir)
             input_name = match["input"]
             import_name = match["import_name"]
-            if import_name is not None or (input_name and input_name.strip().lower().endswith(".pdf_tex")):
+            if any(value and ("#" in value or "\\" in value)
+                   for value in (input_name, import_name, match["import_dir"])):
+                return match[0]
+            if (import_name and import_name.strip().lower().endswith(".pdf_tex")) or (input_name and input_name.strip().lower().endswith(".pdf_tex")):
                 if current_file == file_name:
+                    if import_name is not None and match["import_cmd"] == "subimport":
+                        return r"\import{" + match["import_dir"] + "}{" + import_name + "}"
                     return match[0]
                 requested = (os.path.join(match["import_dir"], import_name)
                              if import_name is not None else input_name.strip())
@@ -308,22 +317,38 @@ def load_tex_file(file_name: str, exclude_directories=()) -> LatexFile:
                     return r"\import{" + os.path.dirname(resolved).replace("\\", "/") + "/}{" + os.path.basename(resolved) + "}"
                 return r"\input{" + resolved.replace("\\", "/") + "}"
             if input_name is None:
-                # Leave comments and code unchanged for the conversion filters.
-                return match[0]
-            try:
-                filename = input_to_filename(input_name.strip(), current_file)
-            except FileNotFoundError as exc:
-                print(f"File not found for input: {input_name} ({exc})")
-                return ""
+                if import_name is None:
+                    # Leave comments and code unchanged for the conversion filters.
+                    return match[0]
+                base = import_dir if match["import_cmd"].startswith("sub") else absolute_folder
+                directory = os.path.normpath(os.path.join(base, match["import_dir"].strip().replace("\\", "/")))
+                filename = os.path.join(directory, import_name.strip().replace("\\", "/"))
+                filename = next((os.path.realpath(filename + ext) for ext in ("", *tex_extensions)
+                                 if os.path.isfile(filename + ext)), None)
+                if filename is None:
+                    print(f"File not found for import: {match[0]}")
+                    return ""
+            else:
+                directory = import_dir
+                try:
+                    filename = input_to_filename(input_name.strip(), current_file)
+                except FileNotFoundError as exc:
+                    print(f"File not found for input: {input_name} ({exc})")
+                    return ""
             if filename in active:
                 print(f"Skipping cyclic LaTeX input: {filename}")
                 return ""
             _resolved_input_dirs.add(os.path.dirname(filename))
-            return expand_inputs(load_file(filename), filename, (*active, filename))
+            child = load_file(filename)
+            if match["input_cmd"] == "subfile":
+                body = re.search(r"\\begin\s*\{document\}(.*?)\\end\s*\{document\}", child, re.DOTALL)
+                if body:
+                    child = body.group(1)
+            return expand_inputs(child, filename, (*active, filename), directory)
 
         return _SOURCE_DIRECTIVES.sub(expand, source)
 
-    content = expand_inputs(content, file_name, (file_name,))
+    content = expand_inputs(content, file_name, (file_name,), absolute_folder)
 
     # Collect .bib files from directories outside the project root that were
     # touched by \input{} resolution (the initial os.walk already covers the

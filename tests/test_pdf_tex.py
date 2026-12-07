@@ -26,6 +26,14 @@ def test_input_overlay_is_not_expanded_by_loader(tmp_path):
     assert load_tex_file(str(tmp_path / "main.tex")).content == r"\input{figure.pdf_tex}"
 
 
+def test_top_level_subimport_overlay_reaches_asset_renderer(tmp_path):
+    (tmp_path / "main.tex").write_text(r"\subimport{figs/}{figure.pdf_tex}", encoding="utf-8")
+    source = load_tex_file(str(tmp_path / "main.tex")).content
+    with unittest.TestCase().assertWarnsRegex(UserWarning, "overlay file not found"):
+        result = render_pdf_tex(source, tmp_path / "main.tex", tmp_path, allow_pdf_tex_compile=True)
+    assert result == r"\texttt{PDF+LaTeX overlay unavailable: figure.pdf_tex}"
+
+
 def test_missing_tools_produces_visible_placeholder(tmp_path):
     (tmp_path / "figure.pdf_tex").write_text("overlay", encoding="utf-8")
     with patch("pytexmd.filter.assets.shutil.which", return_value=None):

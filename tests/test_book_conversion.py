@@ -11,6 +11,54 @@ from pytexmd.filter.file_maker import split_document_to_files, string_to_tree
 
 
 class BookConversionTests(unittest.TestCase):
+    def test_inline_math_references_in_footnote_definitions(self):
+        source = r"""\newtheorem{lemma}{Lemma}[section]
+\begin{document}\section{First}
+\begin{lemma}\label{local}Local.\end{lemma}
+Text\footnote{See $\ref{local}$ and \(\ref{later}\).
+Also $x_{\ref{later}}$ and $y_{\eqref{eq:later}}$;
+unknown $\ref{missing}$ and escaped $x_{\\ref{local}}$.}
+\section{Second}\begin{lemma}\label{later}Later.\end{lemma}
+\begin{equation}\label{eq:later}x=1\end{equation}
+\end{document}"""
+        document = string_to_tree(source, latex_numbering=True)
+        whole = document.to_string()
+        with tempfile.TemporaryDirectory() as directory:
+            split_document_to_files(document, directory, depth=2, include_bibliography=False)
+            first = (Path(directory) / "first.md").read_text(encoding="utf-8")
+            second = (Path(directory) / "second.md").read_text(encoding="utf-8")
+        for output in (whole, first):
+            self.assertIn("[1.1](#local_0) and [2.1](#later_0)", output)
+            self.assertIn(r"$x_{\text{2.1}}$ and $y_{\text{(1)}}$", output)
+            self.assertIn(r"$\ref{missing}$", output)
+            self.assertIn(r"$x_{\\ref{local}}$", output)
+        self.assertIn(":name: later_0", second)
+        self.assertIn("(eq:later_0)=", second)
+        self.assertNotIn("[^pytexmd-note-1]:", second)
+
+    def test_inline_math_references_use_document_numbers_across_pages(self):
+        source = r"""\newtheorem{lemma}{Lemma}[section]
+\begin{document}\section{First}
+\begin{lemma}\label{local}Statement.\end{lemma}
+In $x_{\ref{local}} + y^{\ref{later}}$ and \(z_{\eqref{eq:later}}\).
+Standalone $\ref{local}$ and $\ref{later}$.
+Unresolved $x_{\ref{missing}}$ and escaped $x_{\\ref{local}}$.
+\section{Second}\begin{lemma}\label{later}Later.\end{lemma}
+\begin{equation}\label{eq:later}x=1\end{equation}
+\end{document}"""
+        document = string_to_tree(source, latex_numbering=True)
+        with tempfile.TemporaryDirectory() as directory:
+            split_document_to_files(document, directory, depth=2, include_bibliography=False)
+            first = (Path(directory) / "first.md").read_text(encoding="utf-8")
+            second = (Path(directory) / "second.md").read_text(encoding="utf-8")
+        self.assertIn(r"$x_{\text{1.1}} + y^{\text{2.1}}$", first)
+        self.assertIn(r"$z_{\text{(1)}}$", first)
+        self.assertIn("Standalone [1.1](#local_0) and [2.1](#later_0)", first)
+        self.assertIn(r"$x_{\ref{missing}}$", first)
+        self.assertIn(r"$x_{\\ref{local}}$", first)
+        self.assertIn(":name: later_0", second)
+        self.assertIn("(eq:later_0)=", second)
+
     def test_equation_ref_and_eqref_have_distinct_parentheses(self):
         source = r"""\newtheorem{lemma}[subsection]{Lemma}
 \numberwithin{equation}{subsection}

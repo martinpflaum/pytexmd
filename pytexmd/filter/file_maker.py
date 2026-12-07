@@ -132,6 +132,36 @@ def string_to_tree(string: str, *, latex_numbering: bool = False, mathjax_macros
     document._finish_up()
     if latex_numbering:
         book.BookCounters(original_preamble, document, theorem_searchers).number_document(document)
+    elements = document.all_childs()
+    for _, definition in document.footnotes:
+        definition.expand([core.JunkSearcher("{", save_split=False), core.JunkSearcher("}", save_split=False)])
+        definition._finish_up()
+        elements.extend(definition.all_childs())
+    # Math is protected from prose filters. Resolve numbered inline references
+    # only after the entire document's labels and counters have been collected.
+    for element in elements:
+        if not isinstance(element, equations.InlineLatex):
+            continue
+        content = "".join(child.to_string() for child in element.children)
+        standalone = re.fullmatch(r"\s*\\(eqref|ref)\s*\{([^{}]+)\}\s*", content)
+        if standalone and core.lookup_label(standalone[2].strip(), element):
+            parent = element.parent
+            index = parent.children.index(element)
+            parent.children[index] = extended.Reference(parent, [standalone[2]], kind=standalone[1])
+            continue
+
+        def inline_reference(match):
+            prefix, kind, key = match.groups()
+            target = core.lookup_label(key.strip(), element)
+            number = core.labels_for(element).names.get(target) if target else None
+            if not number or not re.fullmatch(r"[A-Za-z0-9.()\-]+", number):
+                return match.group(0)
+            if kind == "eqref":
+                number = "(" + number + ")"
+            return prefix + r"\text{" + number + "}"
+
+        content = re.sub(r"(?<!\\)((?:\\\\)*)\\(eqref|ref)\s*\{([^{}]+)\}", inline_reference, content)
+        element.children = [core.RawText(content, element)]
     for element in document.all_childs():
         if isinstance(element, core.SectionLike):
             for token, rendered in literals.items():
@@ -140,11 +170,6 @@ def string_to_tree(string: str, *, latex_numbering: bool = False, mathjax_macros
             element.nav_heading = latex_numbering and element.command_name in {
                 r"\part*", r"\chapter*", r"\section*",
             }
-    for _, definition in document.footnotes:
-        definition.expand([core.JunkSearcher("{", save_split=False), core.JunkSearcher("}", save_split=False)])
-        definition._finish_up()
-    
-    
     return document
 
 
