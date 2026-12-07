@@ -251,7 +251,6 @@ def _inject_book_chrome(
         f'<a class="pytexmd-hub-home" href="{escaped_hub_href}">{html.escape(hub_title)}</a>'
         f'<a class="pytexmd-hub-book" href="{html.escape(book_href, quote=True)}">{html.escape(book_title)}</a>'
         '<span class="pytexmd-hub-links">'
-        f'<a class="pytexmd-hub-index" href="{escaped_hub_href}#books">Books</a>'
         + source_link
         + '</span>'
         + toc_control

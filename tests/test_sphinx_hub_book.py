@@ -78,6 +78,8 @@ class SphinxHubBookTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 page = (output / nested).read_text(encoding="utf-8")
                 self.assertEqual(page.count('class="pytexmd-hub-nav"'), 1)
+                self.assertNotIn('class="pytexmd-hub-index"', page)
+                self.assertIn('class="pytexmd-hub-menu"', page)
                 self.assertIn('href="/library/?a=1&amp;b=2"', page)
                 self.assertIn("Library &lt;safe&gt;", page)
                 self.assertIn("Book &amp; &lt;Title&gt;", page)
