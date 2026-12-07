@@ -198,6 +198,19 @@ See \ref{thm:one} and \eqref{eq:last}.
             self.assertIn("[1.1.2](#thm:one_0)", output)
             self.assertIn("[(1.1.2)](#eq:last_0)", output)
 
+    def test_parts_are_numbered_in_front_and_back_matter(self):
+        source = r"""\documentclass{book}
+\begin{document}
+\frontmatter\part{Front}\chapter{Preface}
+\mainmatter\part{Main}\chapter{Body}
+\backmatter\part{Back}\chapter{Afterword}
+\end{document}"""
+        output = string_to_tree(source, latex_numbering=True).to_string()
+        for expected in ("I Front", "II Main", "III Back", "1 Body"):
+            self.assertIn(expected, output)
+        self.assertIn("# Preface", output)
+        self.assertIn("# Afterword", output)
+
     def test_book_class_without_chapter_still_uses_chapter_counters(self):
         source = r"""\documentclass{book}
 \newtheorem{thm}{Theorem}[section]

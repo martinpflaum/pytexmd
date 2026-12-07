@@ -327,7 +327,7 @@ class BookCounters:
                 self.apply(node)
             elif isinstance(node, core.SectionLike) and node.is_numbered():
                 counter = node.command_name[1:]
-                if (self.mainmatter or counter not in {"part", "chapter"}) and _SECTION_LEVEL[counter] <= self.values["secnumdepth"]:
+                if (self.mainmatter or counter != "chapter") and _SECTION_LEVEL[counter] <= self.values["secnumdepth"]:
                     node.number = self.step(counter)
                     if node.label:
                         labels.names[node.label] = node.number
