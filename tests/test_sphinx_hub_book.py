@@ -2,12 +2,52 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from html.parser import HTMLParser
 from pathlib import Path
 
 from pytexmd.hub import generate_hub
 
 
+class BodyChildren(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.depth = 0
+        self.children = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "body":
+            self.depth = 1
+        elif self.depth:
+            if self.depth == 1:
+                self.children.append((tag, attrs))
+            if tag not in {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}:
+                self.depth += 1
+
+    def handle_endtag(self, tag):
+        if self.depth:
+            self.depth -= 1
+
+
 class SphinxHubBookTests(unittest.TestCase):
+    def assert_drawer_layout(self, page, css):
+        parser = BodyChildren()
+        parser.feed(page)
+        children = parser.children
+        nav = next(i for i, (_, attrs) in enumerate(children) if "pytexmd-hub-nav" in attrs.get("class", "").split())
+        page_index = next(i for i, (_, attrs) in enumerate(children) if "page" in attrs.get("class", "").split())
+        for toggle, drawer in (("__navigation", "sidebar-drawer"), ("__toc", "toc-drawer")):
+            toggle_index = next(i for i, (_, attrs) in enumerate(children) if attrs.get("id") == toggle)
+            self.assertLess(nav, toggle_index)
+            self.assertLess(toggle_index, page_index)
+            self.assertIn(
+                f'#{toggle}:checked ~ .page .{drawer} {{\n'
+                '    top: var(--pytexmd-hub-height);\n'
+                '    height: calc(100vh - var(--pytexmd-hub-height));', css)
+            self.assertIn(
+                f'.pytexmd-hub-nav[data-nav-hidden="true"] ~ #{toggle}:checked ~ .page .{drawer} {{\n'
+                '    top: 0;\n    height: 100vh;', css)
+
     def test_real_furo_builds(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -54,6 +94,7 @@ class SphinxHubBookTests(unittest.TestCase):
                         (output / "_static" / asset).read_bytes(),
                         (Path(__file__).resolve().parents[1] / "pytexmd" / "templates" / asset).read_bytes(),
                     )
+                self.assert_drawer_layout(page, (output / "_static" / "hub-book.css").read_text(encoding="utf-8"))
 
     def test_imported_real_furo_build_links_to_book_home(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -80,6 +121,7 @@ class SphinxHubBookTests(unittest.TestCase):
                 self.assertIn(f'<a class="pytexmd-hub-book" href="{href}">Book &amp; &lt;Title&gt;</a>', page)
                 self.assertTrue((path.parent / href).is_file())
             css = (output / "_static" / "hub-book.css").read_text(encoding="utf-8")
+            self.assert_drawer_layout((book / "guide" / "page.html").read_text(encoding="utf-8"), css)
             self.assertNotIn('content: "Book home"', css)
             self.assertIn('.sidebar-brand { display: none; }', css)
 

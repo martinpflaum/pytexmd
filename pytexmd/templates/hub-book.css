@@ -420,12 +420,20 @@ body[data-theme="dark"] .content img[src*=".svg"]:not(.only-dark):not([data-dark
     top: var(--pytexmd-hub-height);
     height: calc(100vh - var(--pytexmd-hub-height));
   }
+  .pytexmd-hub-nav[data-nav-hidden="true"] ~ #__navigation:checked ~ .page .sidebar-drawer {
+    top: 0;
+    height: 100vh;
+  }
 }
 @media (max-width: 52em) {
   .pytexmd-hub-toc { display: inline-flex; }
   #__toc:checked ~ .page .toc-drawer {
     top: var(--pytexmd-hub-height);
     height: calc(100vh - var(--pytexmd-hub-height));
+  }
+  .pytexmd-hub-nav[data-nav-hidden="true"] ~ #__toc:checked ~ .page .toc-drawer {
+    top: 0;
+    height: 100vh;
   }
 }
 @media (max-width: 40rem) {
