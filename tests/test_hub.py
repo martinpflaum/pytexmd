@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -13,7 +14,7 @@ from pytexmd.hub_cli import main as hub_main
 
 
 PAGE = """<!doctype html>
-<html><head><title>Book</title></head><body>
+<html><head><title>Book</title><script defer="defer" src="_static/hub-book.js?v=old"></script></head><body>
 <header class="mobile-header">
   <div class="theme-toggle-container theme-toggle-header">
     <button class="theme-toggle" aria-label="Toggle theme"><svg><use href="#svg-sun"></use></svg></button>
@@ -92,6 +93,7 @@ class HubTests(unittest.TestCase):
             self.assertIn('class="pytexmd-hub-menu"', page)
             self.assertNotIn('class="pytexmd-hub-toc"', page)
             self.assertEqual(page.count('class="pytexmd-hub-theme-toggle"'), 1)
+            self.assertEqual(page.count("hub-book.js"), 1)
             self.assertNotIn('class="theme-toggle"', page)
             self.assertNotIn('class="pytexmd-hub-index"', page)
             self.assertIn('<a class="pytexmd-hub-home" href="../../index.html">Test Library</a>', page)
@@ -165,7 +167,7 @@ class HubTests(unittest.TestCase):
         css = (templates / "hub-book.css").read_text(encoding="utf-8")
         self.assertIn('body[data-theme="dark"] .content img[alt="Figure made with TikZ"]', css)
         self.assertIn('body[data-theme="dark"] .content img[src*=".svg"]:not(.only-dark)', css)
-        self.assertIn('body:not([data-theme="light"]) .content img[alt="Figure made with TikZ"]', css)
+        self.assertIn('body:not([data-theme="light"]):not([data-theme="christmas"]) .content img[alt="Figure made with TikZ"]', css)
         self.assertEqual(css.count("background: #f4f7fa;"), 2)
         self.assertNotIn("filter: invert", css)
 
@@ -182,6 +184,104 @@ class HubTests(unittest.TestCase):
         self.assertNotIn('.pytexmd-hub-book { display: none;', css)
         self.assertIn('margin-right: 1rem;', css)
         self.assertIn('margin-left: 1rem;', css)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for JavaScript behavior tests")
+    def test_seasonal_calendar(self):
+        root = Path(__file__).parents[1]
+        subprocess.run([shutil.which("node"), str(root / "tests/hub_season.js"),
+                        str(root / "pytexmd/templates/hub.js"),
+                        str(root / "pytexmd/templates/hub-book.js")], check=True)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for JavaScript behavior tests")
+    def test_theme_controls(self):
+        root = Path(__file__).parents[1]
+        subprocess.run([shutil.which("node"), str(root / "tests/hub_theme.js"),
+                        str(root / "pytexmd/templates/hub.js"),
+                        str(root / "pytexmd/templates/hub-book.js")], check=True)
+
+    @unittest.skipUnless(os.environ.get("PYTEXMD_TEST_BROWSER"), "PYTEXMD_TEST_BROWSER is not set")
+    def test_christmas_in_dark_browser(self):
+        import furo
+
+        root = Path(__file__).parents[1]
+        furo_css = Path(furo.__file__).parent / "theme/furo/static/styles/furo.css"
+        css = root / "pytexmd/templates/hub-book.css"
+        script = root / "pytexmd/templates/hub-book.js"
+        with tempfile.TemporaryDirectory() as directory:
+            page = Path(directory) / "index.html"
+            page.write_text(
+                f'<link rel="stylesheet" href="{furo_css.as_uri()}">'
+                f'<link rel="stylesheet" href="{css.as_uri()}">'
+                '<body data-theme="christmas"><nav class="pytexmd-hub-nav"></nav>'
+                '<button data-book-theme-toggle><span data-theme-label></span></button>'
+                '<div class="only-light">light</div><div class="only-dark">dark</div>'
+                '<div class="page"><aside class="sidebar-drawer"></aside><div class="main">'
+                '<main class="content" style="width: 50%"><footer></footer></main>'
+                '<aside class="toc-drawer">Page contents</aside></div></div>'
+                '<script>Date = class extends Date { constructor() { super(2024, 11, 1); } };</script>'
+                f'<script src="{script.as_uri()}"></script>'
+                '<script>const main = document.querySelector(".main"); document.body.dataset.result = '
+                '[matchMedia("(prefers-color-scheme: dark)").matches,'
+                'getComputedStyle(document.body).getPropertyValue("--color-foreground-primary").trim(),'
+                'getComputedStyle(document.querySelector(".only-light")).display,'
+                'getComputedStyle(document.querySelector(".only-dark")).display,'
+                'document.querySelector("[data-theme-label]").textContent,'
+                'getComputedStyle(document.body).backgroundImage,'
+                'getComputedStyle(document.body).backgroundColor,'
+                'main.clientWidth < document.body.clientWidth,'
+                'Math.abs(parseFloat(getComputedStyle(main, "::after").width) - main.getBoundingClientRect().width) < 1,'
+                'getComputedStyle(main, "::after").backgroundImage.includes("christmas-snowdrifts.png"),'
+                'getComputedStyle(document.querySelector(".toc-drawer")).display,'
+                'document.documentElement.scrollWidth === document.documentElement.clientWidth'
+                '].join("|");</script></body>',
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                [os.environ["PYTEXMD_TEST_BROWSER"], "--headless=new", "--disable-gpu", "--no-sandbox",
+                 "--window-size=1440,900",
+                 "--force-dark-mode", "--allow-file-access-from-files", "--disable-extensions",
+                 "--user-data-dir=" + str(Path(directory) / "profile"), "--dump-dom", page.as_uri()],
+                capture_output=True, text=True, timeout=60, check=True,
+            )
+            self.assertIn('data-result="true|#32261c|block|none|Christmas|none|rgb(246, 236, 217)|true|true|true|none|true"', result.stdout)
+
+    @unittest.skipUnless(os.environ.get("PYTEXMD_TEST_BROWSER"), "PYTEXMD_TEST_BROWSER is not set")
+    def test_christmas_admonition_styles_in_browser(self):
+        import furo
+
+        root = Path(__file__).parents[1]
+        furo_css = Path(furo.__file__).parent / "theme/furo/static/styles/furo.css"
+        with tempfile.TemporaryDirectory() as directory:
+            for stylesheet in ("hub-book.css", "pytexmd.css"):
+                css = root / "pytexmd/templates" / stylesheet
+                page = Path(directory) / "index.html"
+                page.write_text(
+                    f'<link rel="stylesheet" href="{furo_css.as_uri()}">'
+                    f'<link rel="stylesheet" href="{css.as_uri()}">'
+                    '<body><div class="pytexmd-admonition theorem admonition">'
+                    '<p class="admonition-title">Theorem</p><p>Mathematics <a href="#link">link</a></p></div>'
+                    '<script>const box = document.querySelector(".admonition");'
+                    'const title = document.querySelector(".admonition-title");'
+                    'for (const theme of ["light", "dark", "christmas"]) {'
+                    'document.body.dataset.theme = theme;'
+                    'const b = getComputedStyle(box), t = getComputedStyle(title);'
+                    'document.body.dataset[theme] = [b.backgroundColor,b.color,'
+                    't.color,t.borderBottomWidth,getComputedStyle(box.querySelector("a")).color,'
+                    't.backgroundImage.includes("repeating-linear-gradient")].join("|");'
+                    '}</script></body>', encoding="utf-8",
+                )
+                result = subprocess.run(
+                    [os.environ["PYTEXMD_TEST_BROWSER"], "--headless=new", "--disable-gpu", "--no-sandbox",
+                     "--force-dark-mode", "--allow-file-access-from-files", "--disable-extensions",
+                     "--user-data-dir=" + str(Path(directory) / (stylesheet + "-profile")),
+                     "--dump-dom", page.as_uri()],
+                    capture_output=True, text=True, timeout=60, check=True,
+                )
+                self.assertIn('data-christmas="rgb(255, 248, 235)|rgb(50, 38, 28)|rgb(255, 248, 235)|5px|rgb(132, 35, 43)|true"', result.stdout)
+                for theme in ("light", "dark"):
+                    match = re.search(r'data-' + theme + r'="([^"]+)"', result.stdout)
+                    self.assertIsNotNone(match)
+                    self.assertTrue(match.group(1).endswith("|false"), (stylesheet, theme, match.group(1)))
 
     @unittest.skipUnless(shutil.which("node"), "Node.js is required for JavaScript behavior tests")
     def test_book_scroll_behavior(self):

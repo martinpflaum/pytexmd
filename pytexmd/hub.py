@@ -218,21 +218,19 @@ def _inject_book_chrome(
         count=1,
         flags=re.DOTALL,
     )
-    has_page_toc = not re.search(r'toc-header-icon no-toc', source)
     # Furo has a separate mobile title bar. Its useful controls are retained in
     # the hub bar so readers never see two stacked title bars.
     source = re.sub(r'\s*<header class="mobile-header">.*?</header>', "", source, count=1, flags=re.DOTALL)
     source = re.sub(r'<nav class="pytexmd-hub-nav".*?</nav>', "", source, count=1, flags=re.DOTALL)
     source = re.sub(r'<link rel="stylesheet" href="[^"]*/hub-book\.css">\s*', "", source, count=1)
+    source = re.sub(
+        r'<script\b(?=[^>]*\bsrc="[^"]*/hub-book\.js(?:[?#][^"]*)?")[^>]*>\s*</script>\s*',
+        "",
+        source,
+    )
     stylesheet = f'<link rel="stylesheet" href="{html.escape(css_href, quote=True)}">'
     script = f'<script src="{html.escape(script_href, quote=True)}" defer></script>'
     escaped_hub_href = html.escape(hub_href, quote=True)
-    toc_control = ""
-    if has_page_toc:
-        toc_control = (
-            '<label class="pytexmd-hub-toc" for="__toc" aria-label="Toggle page contents">'
-            '<span class="icon"><svg><use href="#svg-toc"></use></svg></span></label>'
-        )
     source_link = ""
     if source_url:
         source_link = (
@@ -253,7 +251,6 @@ def _inject_book_chrome(
         '<span class="pytexmd-hub-links">'
         + source_link
         + '</span>'
-        + toc_control
         + '<button class="pytexmd-hub-theme-toggle" type="button" data-book-theme-toggle '
         'aria-label="Change color theme">Theme: <span data-theme-label>Auto</span></button>'
         + '</div></nav>'
@@ -533,6 +530,8 @@ def generate_hub(
     (static / "hub-book.css").write_text(_read_template("hub-book.css"), encoding="utf-8")
     (static / "hub-book.js").write_text(_read_template("hub-book.js"), encoding="utf-8")
     (static / "hub.js").write_text(_read_template("hub.js"), encoding="utf-8")
+    for asset in _TEMPLATE_DIR.glob("christmas-*"):
+        shutil.copyfile(asset, static / asset.name)
 
     entries = []
     manifest_projects = []

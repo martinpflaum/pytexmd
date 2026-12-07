@@ -1,0 +1,23 @@
+@import url("christmas-theme.css");
+
+.toc-drawer,
+#__toc,
+label[for="__toc"] { display: none !important; }
+
+.pytexmd-theme-toggle {
+  align-self: center;
+  padding: .35rem .75rem;
+  border: 1px solid var(--color-background-border);
+  border-radius: 999px;
+  background: var(--color-background-primary);
+  color: var(--color-foreground-primary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pytexmd-center { text-align: center; }
+.pytexmd-flushleft { text-align: left; }
+.pytexmd-flushright { text-align: right; }
+.pytexmd-mdframed { border: 1px solid; padding: 1em; margin: 1em 0; }
+.pytexmd-table { border-collapse: collapse; margin: 1em 0; }
+.pytexmd-table td { padding: .35em .7em; vertical-align: top; }

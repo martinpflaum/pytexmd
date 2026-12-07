@@ -1,24 +1,60 @@
 (function () {
   "use strict";
 
+  function updateSeason() {
+    var now = new Date();
+    var year = now.getFullYear();
+    // Gregorian computus for Western Easter Sunday.
+    var a = year % 19, b = Math.floor(year / 100), c = year % 100;
+    var d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
+    var g = Math.floor((b - f + 1) / 3);
+    var h = (19 * a + b - d - g + 15) % 30;
+    var i = Math.floor(c / 4), k = c % 4;
+    var l = (32 + 2 * e + 2 * i - h - k) % 7;
+    var m = Math.floor((a + 11 * h + 22 * l) / 451);
+    var n = h + l - 7 * m + 114;
+    var easter = Date.UTC(year, Math.floor(n / 31) - 1, n % 31 + 1);
+    var today = Date.UTC(year, now.getMonth(), now.getDate());
+    var offset = (today - easter) / 86400000;
+    var season = now.getMonth() === 11 && now.getDate() <= 26
+      ? "christmas" : offset >= -2 && offset <= 1 ? "easter" : "";
+    if (season) document.documentElement.dataset.season = season;
+    else delete document.documentElement.dataset.season;
+    if (now.getMonth() === 11 && now.getDate() >= 24 && now.getDate() <= 26)
+      document.documentElement.dataset.santa = "true";
+    else delete document.documentElement.dataset.santa;
+  }
+  updateSeason();
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) updateSeason();
+  });
+
   var body = document.body;
   var navigation = document.querySelector(".pytexmd-hub-nav");
   var themeButton = document.querySelector("[data-book-theme-toggle]");
   var themeLabel = themeButton ? themeButton.querySelector("[data-theme-label]") : null;
   var diagramMode = navigation ? navigation.dataset.darkDiagrams : "";
   var diagramImages = document.querySelectorAll("img[data-light-src], img[data-light-srcset]");
-  var themes = ["auto", "light", "dark"];
   var colorScheme = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 
+  function availableThemes() {
+    return document.documentElement.dataset.season === "christmas"
+      ? ["light", "dark", "christmas"] : ["light", "dark"];
+  }
+
+  function normalized(theme) {
+    return availableThemes().indexOf(theme) === -1 ? "auto" : theme;
+  }
+
   function currentTheme() {
-    var theme = body.dataset.theme;
-    return themes.indexOf(theme) === -1 ? "auto" : theme;
+    return normalized(body.dataset.theme);
   }
 
   function effectiveTheme() {
     var theme = currentTheme();
     if (theme === "dark") return "dark";
     if (theme === "light") return "light";
+    if (theme === "christmas") return "light";
     return colorScheme && colorScheme.matches ? "dark" : "light";
   }
 
@@ -63,13 +99,21 @@
   }
 
   function updateAll() {
+    if (body.dataset.theme === "christmas" && currentTheme() === "auto") {
+      body.dataset.theme = "auto";
+    }
     updateThemeLabel();
     updateDiagrams();
   }
 
   if (themeButton) {
     themeButton.addEventListener("click", function () {
-      var theme = themes[(themes.indexOf(currentTheme()) + 1) % themes.length];
+      updateSeason();
+      var themes = availableThemes();
+      var current = currentTheme();
+      var theme = current === "auto"
+        ? (effectiveTheme() === "dark" ? "light" : "dark")
+        : themes[(themes.indexOf(current) + 1) % themes.length];
       body.dataset.theme = theme;
       try { localStorage.setItem("theme", theme); } catch (error) { /* Storage may be disabled. */ }
       updateAll();
@@ -86,6 +130,16 @@
     if (colorScheme.addEventListener) colorScheme.addEventListener("change", updateDiagrams);
     else if (colorScheme.addListener) colorScheme.addListener(updateDiagrams);
   }
+  window.addEventListener("storage", function (event) {
+    if (event.key === "theme" || event.key === null) {
+      updateSeason();
+      body.dataset.theme = normalized(event.newValue);
+      updateAll();
+    }
+  });
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) updateAll();
+  });
 
   var topThreshold = 80;
   var scrollTicking = false;

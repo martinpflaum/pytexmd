@@ -24,6 +24,8 @@ const navigation = {
 const body = { dataset: {} };
 const document = {
   body,
+  documentElement: { dataset: {} },
+  addEventListener: () => {},
   activeElement: null,
   querySelector: (selector) => selector === ".pytexmd-hub-nav" ? navigation :
     selector === "[data-book-theme-toggle]" ? themeButton : null,
@@ -37,6 +39,7 @@ const window = {
 };
 vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), {
   document, window, localStorage: { setItem() {} }, MutationObserver: class { observe() {} },
+  Date: class extends Date { constructor() { super(2026, 6, 1); } },
 });
 
 function scroll(y) {
@@ -73,14 +76,14 @@ assert.equal(hidden(), true);
 document.activeElement = themeButton;
 navListeners.focusin();
 themeListeners.click();
-assert.equal(body.dataset.theme, "light");
+assert.equal(body.dataset.theme, "dark");
 assert.equal(hidden(), false);
 scroll(120);
 assert.equal(hidden(), true);
 scroll(119);
 assert.equal(hidden(), false);
 themeListeners.click();
-assert.equal(body.dataset.theme, "dark");
+assert.equal(body.dataset.theme, "light");
 scroll(121);
 assert.equal(hidden(), true);
 scroll(80);

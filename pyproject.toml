@@ -43,5 +43,5 @@ include = ["pytexmd*", "app*"]
 exclude = ["app.desktop", "app.desktop.*"]
 
 [tool.setuptools.package-data]
-pytexmd = ["templates/*.txt", "templates/*.html", "templates/*.css", "templates/*.js", "templates/hub_book_sphinx/*.html"]
+pytexmd = ["templates/*.txt", "templates/*.html", "templates/*.css", "templates/*.js", "templates/christmas-*.png", "templates/hub_book_sphinx/*.html"]
 "app.PytexmdEditor" = ["editor_assets/*"]

@@ -3,6 +3,7 @@
 import ast
 import os
 import re
+import shutil
 import time
 from pathlib import Path
 from pprint import pformat
@@ -133,15 +134,10 @@ def create_config_file(
             file.write(config_content)
         static_dir = source_dir / "_static"
         static_dir.mkdir(exist_ok=True)
-        (static_dir / "pytexmd.css").write_text(
-            ".pytexmd-center { text-align: center; }\n"
-            ".pytexmd-flushleft { text-align: left; }\n"
-            ".pytexmd-flushright { text-align: right; }\n"
-            ".pytexmd-mdframed { border: 1px solid; padding: 1em; margin: 1em 0; }\n"
-            ".pytexmd-table { border-collapse: collapse; margin: 1em 0; }\n"
-            ".pytexmd-table td { padding: .35em .7em; vertical-align: top; }\n",
-            encoding="utf-8",
-        )
+        templates = Path(__file__).parent / "templates"
+        for asset in (templates / "pytexmd.css", templates / "pytexmd-theme.js",
+                      *templates.glob("christmas-*")):
+            shutil.copyfile(asset, static_dir / asset.name)
 
         print(f"Configuration file created at {config_path}")
     except Exception as exc:

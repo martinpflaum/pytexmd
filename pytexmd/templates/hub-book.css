@@ -1,3 +1,5 @@
+@import url("christmas-theme.css");
+
 :root {
   color-scheme: light dark;
   --pytexmd-nav-font-size: .88rem;
@@ -81,7 +83,7 @@ body[data-theme="dark"] {
 }
 
 @media (prefers-color-scheme: dark) {
-  body:not([data-theme="light"]) {
+  body:not([data-theme="light"]):not([data-theme="christmas"]) {
     color-scheme: dark;
     --hub-paper: #151b23;
     --hub-header: rgb(24 31 40 / 82%);
@@ -113,6 +115,38 @@ body[data-theme="dark"] {
     --color-admonition-title-background: #2c3946;
     --color-admonition-title: #e7edf3;
   }
+}
+
+/* Keep seasonal accents behind the reading surface and its existing colors. */
+:root[data-season="christmas"] body { --hub-glow-cyan: rgb(110 160 132 / 26%); --hub-glow-rose: rgb(185 105 112 / 22%); }
+:root[data-season="easter"] body { --hub-glow-cyan: rgb(166 152 213 / 25%); --hub-glow-rose: rgb(232 190 135 / 23%); }
+:root[data-season="christmas"] body[data-theme="dark"] { --hub-glow-cyan: rgb(70 135 100 / 18%); --hub-glow-rose: rgb(155 70 80 / 16%); }
+:root[data-season="easter"] body[data-theme="dark"] { --hub-glow-cyan: rgb(130 110 175 / 19%); --hub-glow-rose: rgb(170 135 80 / 14%); }
+@media (prefers-color-scheme: dark) {
+  :root[data-season="christmas"] body:not([data-theme="light"]):not([data-theme="christmas"]) { --hub-glow-cyan: rgb(70 135 100 / 18%); --hub-glow-rose: rgb(155 70 80 / 16%); }
+  :root[data-season="easter"] body:not([data-theme="light"]):not([data-theme="christmas"]) { --hub-glow-cyan: rgb(130 110 175 / 19%); --hub-glow-rose: rgb(170 135 80 / 14%); }
+}
+
+body[data-theme="christmas"] {
+  --hub-paper: var(--christmas-paper); --hub-header: #f0dfc3; --hub-card: var(--christmas-cream);
+  --hub-secondary: #ecdbbd; --hub-line: #c9aa7a; --hub-accent-bright: #9c3d26;
+  --hub-rose: #a45041; --hub-shadow: 0 12px 30px #63401524;
+  --color-link-underline: rgb(152 36 56 / 40%); --color-link-underline--hover: rgb(112 25 42 / 55%);
+  --color-inline-code-background: #f5e5e3; --color-code-background: #fff4f1; --color-code-foreground: #351d20;
+  --color-admonition-background: #fffaf8; --color-admonition-title-background: #f8e7e6; --color-admonition-title: #351d20;
+  --color-problematic: #a00000; --color-foreground-border: #8c686b; --color-background-item: #dfc3c2;
+  --color-background-hover--transparent: #f4dedc00; --color-brand-visited: #792436;
+  --color-highlighted-background: #fbe4df; --color-highlight-on-target: #fff1bd;
+  --color-guilabel-background: #f8e7e6; --color-guilabel-border: #dfc3c2;
+  --color-api-keyword: var(--color-foreground-primary); --color-api-added: #21632c; --color-api-added-border: #38a84d;
+  --color-api-changed: #046172; --color-api-changed-border: #06a1bc; --color-api-deprecated: #605706;
+  --color-api-deprecated-border: #c1a900; --color-api-removed: #a00000; --color-api-removed-border: #d54d4d;
+  --color-card-border: var(--color-background-border); --color-card-background: #fffaf8;
+  --color-card-marginals-background: var(--color-background-secondary);
+}
+:root[data-santa="true"] body[data-theme="christmas"] .pytexmd-hub-home::after {
+  content: ""; display: inline-block; width: 1.25rem; height: 1.25rem; margin-left: .3rem;
+  vertical-align: middle; background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23a42539' d='M4 23C7 9 14 2 24 5c-5 2-4 8 1 11l2 7z'/%3E%3Crect x='3' y='21' width='26' height='6' rx='3' fill='%23fff' stroke='%23982438'/%3E%3Ccircle cx='25' cy='6' r='4' fill='%23fff' stroke='%23982438'/%3E%3C/svg%3E");
 }
 
 ::selection { background: rgb(128 207 234 / 32%); }
@@ -183,16 +217,14 @@ body[data-theme="dark"] {
 }
 .pytexmd-hub-index:hover,
 .pytexmd-hub-source:hover { color: var(--color-brand-primary); text-decoration: none; }
-.pytexmd-hub-menu,
-.pytexmd-hub-toc {
+.pytexmd-hub-menu {
   display: none;
   flex: none;
   align-items: center;
   color: var(--color-foreground-secondary);
   cursor: pointer;
 }
-.pytexmd-hub-menu:hover,
-.pytexmd-hub-toc:hover { color: var(--color-brand-primary); }
+.pytexmd-hub-menu:hover { color: var(--color-brand-primary); }
 .pytexmd-hub-theme-toggle {
   flex: none;
   padding: .35rem .75rem;
@@ -209,11 +241,14 @@ body[data-theme="dark"] {
    need a source-view button beside the theme control. */
 .view-this-page,
 .edit-this-page,
-.content-icon-container .theme-toggle-content { display: none !important; }
+.content-icon-container .theme-toggle-content,
+.toc-drawer,
+.pytexmd-hub-toc,
+#__toc,
+label[for="__toc"] { display: none !important; }
 
 /* Keep Furo's sticky navigation below the hub bar, like the reference site. */
-.sidebar-sticky,
-.toc-sticky {
+.sidebar-sticky {
   top: calc(var(--pytexmd-hub-height) + .5rem) !important;
   max-height: calc(100vh - var(--pytexmd-hub-height) - .5rem);
 }
@@ -244,7 +279,6 @@ body[data-theme="dark"] {
 }
 .sidebar-tree .current > a,
 .sidebar-tree a:hover { color: var(--color-brand-primary); }
-.toc-tree a:hover { color: var(--color-brand-primary); }
 
 .content article { letter-spacing: .002em; }
 .content h1, .content h2, .content h3, .content h4 {
@@ -348,9 +382,9 @@ body[data-theme="dark"] .content img[src*=".svg"]:not(.only-dark):not([data-dark
   background: #f4f7fa;
 }
 @media (prefers-color-scheme: dark) {
-  body:not([data-theme="light"]) .content img[alt="Figure made with TikZ"]:not([data-dark-diagram-active]),
-  body:not([data-theme="light"]) .content img[src*="/tikz-"]:not([data-dark-diagram-active]),
-  body:not([data-theme="light"]) .content img[src*=".svg"]:not(.only-dark):not([data-dark-diagram-active]) {
+  body:not([data-theme="light"]):not([data-theme="christmas"]) .content img[alt="Figure made with TikZ"]:not([data-dark-diagram-active]),
+  body:not([data-theme="light"]):not([data-theme="christmas"]) .content img[src*="/tikz-"]:not([data-dark-diagram-active]),
+  body:not([data-theme="light"]):not([data-theme="christmas"]) .content img[src*=".svg"]:not(.only-dark):not([data-dark-diagram-active]) {
     box-sizing: border-box;
     padding: .5rem .65rem;
     border: 1px solid #d4dee7;
@@ -416,17 +450,6 @@ body[data-theme="dark"] .content img[src*=".svg"]:not(.only-dark):not([data-dark
     height: calc(100vh - var(--pytexmd-hub-height));
   }
   .pytexmd-hub-nav[data-nav-hidden="true"] ~ #__navigation:checked ~ .page .sidebar-drawer {
-    top: 0;
-    height: 100vh;
-  }
-}
-@media (max-width: 52em) {
-  .pytexmd-hub-toc { display: inline-flex; }
-  #__toc:checked ~ .page .toc-drawer {
-    top: var(--pytexmd-hub-height);
-    height: calc(100vh - var(--pytexmd-hub-height));
-  }
-  .pytexmd-hub-nav[data-nav-hidden="true"] ~ #__toc:checked ~ .page .toc-drawer {
     top: 0;
     height: 100vh;
   }

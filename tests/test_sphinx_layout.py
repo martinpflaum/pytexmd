@@ -39,6 +39,9 @@ class SphinxLayoutTests(unittest.TestCase):
             root = Path(directory)
             create_config_file(str(root), "Colors", "Author", "1.0")
             source = root / "source"
+            generated_css = (source / "_static/pytexmd.css").read_text(encoding="utf-8")
+            template_css = (Path(__file__).parents[1] / "pytexmd/templates/pytexmd.css").read_text(encoding="utf-8")
+            self.assertEqual(generated_css, template_css)
             (source / "references.bib").write_text("", encoding="utf-8")
             document = string_to_tree(
                 "\\begin{document}\n\\chapter{Colors}\n"
@@ -50,8 +53,11 @@ class SphinxLayoutTests(unittest.TestCase):
             (source / "index.md").write_text(document.to_string(), encoding="utf-8")
             output = root / "build"
             self.assertEqual(build_main(["-b", "html", str(source), str(output)]), 0)
+            for name in ("christmas-theme.css", "christmas-lantern.png", "christmas-snowdrifts.png"):
+                self.assertTrue((output / "_static" / name).is_file())
             page = output / "index.html"
             html = page.read_text(encoding="utf-8")
+            self.assertIn("_static/pytexmd-theme.js", html)
             self.assertIn('<span style="color: red"> Change signature. </span></p>', html)
             self.assertIn('<p>Ordinary paragraph.', html)
             self.assertIn('<span style="color: blue">Blue text</span>', html)

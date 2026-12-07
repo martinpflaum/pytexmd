@@ -36,17 +36,18 @@ class SphinxHubBookTests(unittest.TestCase):
         children = parser.children
         nav = next(i for i, (_, attrs) in enumerate(children) if "pytexmd-hub-nav" in attrs.get("class", "").split())
         page_index = next(i for i, (_, attrs) in enumerate(children) if "page" in attrs.get("class", "").split())
-        for toggle, drawer in (("__navigation", "sidebar-drawer"), ("__toc", "toc-drawer")):
-            toggle_index = next(i for i, (_, attrs) in enumerate(children) if attrs.get("id") == toggle)
-            self.assertLess(nav, toggle_index)
-            self.assertLess(toggle_index, page_index)
-            self.assertIn(
-                f'#{toggle}:checked ~ .page .{drawer} {{\n'
-                '    top: var(--pytexmd-hub-height);\n'
-                '    height: calc(100vh - var(--pytexmd-hub-height));', css)
-            self.assertIn(
-                f'.pytexmd-hub-nav[data-nav-hidden="true"] ~ #{toggle}:checked ~ .page .{drawer} {{\n'
-                '    top: 0;\n    height: 100vh;', css)
+        toggle_index = next(i for i, (_, attrs) in enumerate(children) if attrs.get("id") == "__navigation")
+        self.assertLess(nav, toggle_index)
+        self.assertLess(toggle_index, page_index)
+        self.assertIn(
+            '#__navigation:checked ~ .page .sidebar-drawer {\n'
+            '    top: var(--pytexmd-hub-height);\n'
+            '    height: calc(100vh - var(--pytexmd-hub-height));', css)
+        self.assertIn(
+            '.pytexmd-hub-nav[data-nav-hidden="true"] ~ #__navigation:checked ~ .page .sidebar-drawer {\n'
+            '    top: 0;\n    height: 100vh;', css)
+        self.assertNotIn('class="pytexmd-hub-toc"', page)
+        self.assertNotIn('#__toc:checked', css)
 
     def test_real_furo_builds(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -88,7 +89,7 @@ class SphinxHubBookTests(unittest.TestCase):
                 home = (output / "index.html").read_text(encoding="utf-8")
                 self.assertIn('<a class="pytexmd-hub-book" href="#">Book &amp; &lt;Title&gt;</a>', home)
                 self.assertIn("Source &lt;safe&gt;", page)
-                self.assertIn('class="pytexmd-hub-toc"', page)
+                self.assertNotIn('class="toc-tree"', page)
                 self.assertIn('data-book-theme-toggle', page)
                 for asset in ("hub-book.css", "hub-book.js"):
                     self.assertIn("_static/" + asset, page)

@@ -93,11 +93,18 @@ available.
 ### Combine Sphinx projects into one website
 
 `pytexmd-hub` imports existing Sphinx HTML builds into a standalone static
-website with a documentation-style landing page, coordinated light and dark
+website with a documentation-style landing page, coordinated light, dark, and Christmas
 themes, and a persistent link back to the hub on every book page. The hub's
-**Theme** button cycles through automatic, light, and dark modes and shares its
+**Theme** button cycles through light and dark, with Christmas added during its seasonal window, and shares its
 preference with Furo's book theme toggle. It accepts Sphinx project roots,
 `build/html` directories, or a directory containing several projects:
+
+Hub and book backgrounds also use subtle seasonal accents on December 1-26
+and from Good Friday through Easter Monday (Western Gregorian Easter), inclusive.
+Dates use the visitor's local calendar and refresh when the page becomes visible;
+the selected theme is unchanged. Christmas can be selected December 1-26
+inclusive. Outside that window, a saved Christmas preference displays Auto.
+A small Santa hat appears only on December 24-26. These dates use the visitor's local time.
 
 ```bash
 pytexmd-hub path/to/sites --output path/to/website --config path/to/hub.json
@@ -141,7 +148,7 @@ inverts lightness, preserves hue, multiplies chroma by `chroma` (default
 `1.35`), and preserves alpha; colors outside the sRGB gamut are clipped. With
 `default_mode: "dark"` (the default), dark variants are selected automatically
 whenever the effective theme is dark, with no separate button or stored
-preference. Light mode always uses originals. For backward compatibility,
+preference. Light and Christmas modes always use originals. For backward compatibility,
 `default_mode: "light"` (or its alias `original`) keeps originals even in dark
 mode. Unsupported or failed conversions retain their light images.
 

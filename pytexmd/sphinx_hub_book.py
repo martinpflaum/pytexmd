@@ -44,6 +44,8 @@ def _copy_assets(app, exception):
         static.mkdir(parents=True, exist_ok=True)
         for name in ("hub-book.css", "hub-book.js"):
             copy_asset_file(str(_TEMPLATES / name), str(static / name))
+        for asset in _TEMPLATES.glob("christmas-*"):
+            copy_asset_file(str(asset), str(static / asset.name))
 
 
 def setup(app):
