@@ -132,6 +132,33 @@ or GitLab Pages artifact. Set an optional `ref` to pin a commit, tag, or
 branch. With no ref, a cache miss builds the repository’s default branch.
 MathJax macros in each entry extend the built-in defaults.
 
+Use the optional `latex_search_paths` list at the top level or on an
+individual repository to find shared includes, styles, and bibliographies.
+Each entry is a directory relative to the manifest or a Git repository with
+an ordered list of directories relative to its checkout.
+
+```json
+{
+  "latex_search_paths": [
+    "local-tex",
+    {
+      "repository": "https://gitlab.com/LibriScientiae/LiSciTools.git",
+      "ref": "master",
+      "paths": ["liscistyle", "lmlib"]
+    }
+  ]
+}
+```
+
+The book's own files take precedence, followed by its per-book search paths
+and then the shared paths. An ambiguous bare include within a shared directory
+is reported with its matches. Specify a relative path to select one. Shared
+bibliographies are imported by name from `\bibliography` or
+`\addbibresource`, and the folders are available to TeX during the HTML build.
+Changing the search list or dependency ref invalidates affected cached books.
+Pin a dependency commit for reproducible builds, or bump book versions to
+refresh builds after a dependency branch moves.
+
 Hub branding supports `logo`, `stylesheet`, `title`, `tagline`, `footer`,
 `source_url`, `source_label`, `hero_mark`, `hero_eyebrow`, `browse_label`,
 `collection_kicker`, `collection_title`, and `collection_description`.

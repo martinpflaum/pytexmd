@@ -70,6 +70,7 @@ def process_file(
     external_label_file=None,
     external_url_template=None,
     allow_pdf_tex_compile: bool = False,
+    latex_search_paths=(),
 ) -> None:
     """Process a LaTeX file and generate documentation.
 
@@ -83,6 +84,7 @@ def process_file(
         mathjax_macros (dict, optional): MathJax macro definitions for conf.py.
         allow_pdf_tex_compile (bool): Compile PDF+LaTeX overlays with TeX. Only
             enable for trusted projects; TeX is not sandboxed. Defaults to False.
+        latex_search_paths: Ordered fallback directories for includes and named bibliographies.
 
     Returns:
         None
@@ -90,7 +92,7 @@ def process_file(
     Example:
         process_file("main.tex", "docs")
     """
-    latex_content = load_tex_file(input_file, exclude_directories=(output_folder,))
+    latex_content = load_tex_file(input_file, exclude_directories=(output_folder,), search_paths=latex_search_paths)
     file_string = latex_content.content
     from .external_refs import load_external_labels
     external_labels = load_external_labels(file_string, input_file, external_label_file, external_url_template)

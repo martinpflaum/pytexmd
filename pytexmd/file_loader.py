@@ -147,7 +147,7 @@ def _clean_latex(text: str) -> str:
     return re.sub(r'\s+', ' ', text).strip()
 
 
-def load_tex_file(file_name: str, exclude_directories=()) -> LatexFile:
+def load_tex_file(file_name: str, exclude_directories=(), *, search_paths=()) -> LatexFile:
     r"""Load a LaTeX file and its associated resources recursively.
 
     Expands all \input{} commands in the main file, and collects all .tex, .bib, and image files
@@ -156,6 +156,7 @@ def load_tex_file(file_name: str, exclude_directories=()) -> LatexFile:
     Args:
         file_name (str): Path to the main LaTeX file.
         exclude_directories: Output directories to omit from resource discovery.
+        search_paths: Ordered fallback directories for includes and named bibliographies.
 
     Returns:
         LatexFile: A named tuple containing the expanded content and dictionaries of found files.
@@ -187,6 +188,33 @@ def load_tex_file(file_name: str, exclude_directories=()) -> LatexFile:
     file_name = os.path.realpath(os.path.abspath(os.path.expanduser(file_name)))
     absolute_folder = os.path.dirname(file_name)
     excluded = {os.path.normcase(os.path.realpath(path)) for path in exclude_directories}
+    shared_roots = tuple(dict.fromkeys(os.path.realpath(path) for path in search_paths))
+    shared_files = []
+    for folder in shared_roots:
+        if not os.path.isdir(folder):
+            raise ValueError(f"LaTeX search directory not found: {folder}")
+        by_name = {}
+        for root, dirs, files in os.walk(folder):
+            dirs[:] = sorted(name for name in dirs if name != ".git")
+            for name in sorted(files):
+                by_name.setdefault(os.path.normcase(name), []).append(os.path.join(root, name))
+        shared_files.append((folder, by_name))
+
+    def find_shared(name, extensions):
+        names = (name,) if os.path.splitext(name)[1].lower() in extensions else (name, *(name + ext for ext in extensions))
+        for folder, by_name in shared_files:
+            for candidate in names:
+                direct = os.path.join(folder, candidate)
+                if os.path.isfile(direct):
+                    return os.path.realpath(direct)
+            if "/" not in name:
+                for candidate in names:
+                    matches = by_name.get(os.path.normcase(candidate), ())
+                    if len(matches) > 1:
+                        raise ValueError(f"Ambiguous LaTeX resource {name!r} in {folder}: " + ", ".join(matches))
+                    if matches:
+                        return os.path.realpath(matches[0])
+        return None
 
     # Get all image files, .bib files, and .tex files in the folder (recursively)
     image_extensions = IMAGE_EXTENSIONS
@@ -274,9 +302,14 @@ def load_tex_file(file_name: str, exclude_directories=()) -> LatexFile:
         # Strategy 2: bare-basename dict lookup (legacy fallback)
         bare = remove_extensions(norm.split("/")[-1])
         if "/" not in norm:
+            suffix = os.path.splitext(norm)[1].lower()
             for key in (bare, bare + ".license-text"):
-                if key in _tex_files:
-                    return _tex_files[key]
+                path = _tex_files.get(key)
+                if path and (suffix not in tex_extensions or os.path.splitext(path)[1].lower() == suffix):
+                    return path
+        shared = find_shared(norm, tex_extensions)
+        if shared is not None:
+            return shared
 
         raise FileNotFoundError(
             f"Cannot resolve \\input{{{input_name}}}: tried '{candidate}' "
@@ -303,7 +336,7 @@ def load_tex_file(file_name: str, exclude_directories=()) -> LatexFile:
                    for value in (input_name, import_name, match["import_dir"])):
                 return match[0]
             if (import_name and import_name.strip().lower().endswith(".pdf_tex")) or (input_name and input_name.strip().lower().endswith(".pdf_tex")):
-                if current_file == file_name:
+                if current_file == file_name and not shared_roots:
                     if import_name is not None and match["import_cmd"] == "subimport":
                         return r"\import{" + match["import_dir"] + "}{" + import_name + "}"
                     return match[0]
@@ -312,6 +345,8 @@ def load_tex_file(file_name: str, exclude_directories=()) -> LatexFile:
                 local = os.path.abspath(os.path.join(os.path.dirname(current_file), requested))
                 root_path = os.path.abspath(os.path.join(absolute_folder, requested))
                 resolved = local if os.path.isfile(local) or not os.path.isfile(root_path) else root_path
+                if not os.path.isfile(resolved):
+                    resolved = find_shared(requested.replace("\\", "/"), (".pdf_tex",)) or resolved
                 # Absolute paths retain provenance after the parent file is expanded.
                 if import_name is not None:
                     return r"\import{" + os.path.dirname(resolved).replace("\\", "/") + "/}{" + os.path.basename(resolved) + "}"
@@ -325,6 +360,11 @@ def load_tex_file(file_name: str, exclude_directories=()) -> LatexFile:
                 filename = os.path.join(directory, import_name.strip().replace("\\", "/"))
                 filename = next((os.path.realpath(filename + ext) for ext in ("", *tex_extensions)
                                  if os.path.isfile(filename + ext)), None)
+                if filename is None:
+                    requested = os.path.join(match["import_dir"].strip(), import_name.strip()).replace("\\", "/")
+                    filename = find_shared(requested, tex_extensions)
+                    if filename is not None:
+                        directory = os.path.dirname(filename)
                 if filename is None:
                     print(f"File not found for import: {match[0]}")
                     return ""
@@ -353,8 +393,11 @@ def load_tex_file(file_name: str, exclude_directories=()) -> LatexFile:
     # Collect .bib files from directories outside the project root that were
     # touched by \input{} resolution (the initial os.walk already covers the
     # tree rooted at absolute_folder).
-    for _d in _resolved_input_dirs:
+    for _d in sorted(_resolved_input_dirs):
         _d = os.path.normpath(_d)
+        if any(os.path.normcase(_d) == os.path.normcase(base)
+               or os.path.normcase(_d).startswith(os.path.normcase(base + os.sep)) for base in shared_roots):
+            continue
         try:
             if os.path.commonpath((_d, absolute_folder)) == absolute_folder:
                 continue  # already covered by the initial recursive walk
@@ -370,8 +413,20 @@ def load_tex_file(file_name: str, exclude_directories=()) -> LatexFile:
                         if _abs not in bib_files:
                             bib_files.append(_abs)
 
-    # Rebuild bib dict in case extra files were found
+    # Import only named shared bibliographies so alternate catalogs do not collide.
     _bib_files = {_basename_key(f): f for f in bib_files}
+    if shared_roots:
+        uncommented = re.sub(r"(?m)(?<!\\)%[^\n]*", "", content)
+        for group in re.findall(r"\\(?:bibliography|addbibresource)(?:\s*\[[^\]]*\])?\s*\{([^{}]+)\}", uncommented):
+            for name in group.split(","):
+                name = name.strip().replace("\\", "/")
+                key = _basename_key(name)
+                if not name or key in _bib_files:
+                    continue
+                shared = find_shared(name, bib_extensions)
+                if shared:
+                    _bib_files[key] = shared
+                    bib_files.append(shared)
     all_files = {**_tex_files, **_bib_files, **_image_files}
 
     # Merge all collected .bib files, deduplicating by citation key

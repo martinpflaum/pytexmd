@@ -94,10 +94,10 @@ else:
 tikz_resolution = 400   # default is 150; use 300–600 for sharp output
 
 mathjax3_config = {
-    "loader": {"load": ["[tex]/physics", "[tex]/mathtools"]},
+    "loader": {"load": ["[tex]/physics", "[tex]/mathtools", "[tex]/unicode"]},
     "tex": {
         "macros": XXMATHJAXMACROSXX,
-        "packages": {"[+]": ["physics", "mathtools"]},
+        "packages": {"[+]": ["physics", "mathtools", "unicode"]},
         "tags": "ams"
     }
 }

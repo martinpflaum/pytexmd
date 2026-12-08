@@ -3,9 +3,11 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -30,9 +32,93 @@ def _checkout_file(root, name, field):
     return path
 
 
-def _build_book(book_id, book, hub_version, cache, config_dir):
+def _clone_repository(source, ref, checkout, config_dir, *, submodules=False):
+    local = config_dir / source
+    clone = ["git", "clone", "--no-checkout"]
+    if local.is_dir():
+        clone.append("--local")
+        source = local.resolve().as_posix()
+    subprocess.run([*clone, "--", source, checkout.as_posix()], check=True)
+    git = ["git", "-C", str(checkout)]
+    remote_ref = f"refs/remotes/origin/{ref}"
+    if subprocess.run([*git, "show-ref", "--verify", "--quiet", remote_ref]).returncode == 0:
+        ref = remote_ref
+    subprocess.run([*git, "checkout", "--detach", ref], check=True)
+    if submodules:
+        subprocess.run([*git, "submodule", "update", "--init", "--recursive"], check=True)
+
+
+def _search_entries(value, field):
+    if not isinstance(value, list):
+        raise ValueError(f"{field} must be a list of paths or Git repositories")
+    for entry in value:
+        if isinstance(entry, str) and entry.strip():
+            continue
+        if isinstance(entry, dict):
+            source, ref, paths = entry.get("repository"), entry.get("ref", "HEAD"), entry.get("paths")
+            if (isinstance(source, str) and source.strip() and not source.startswith("-")
+                    and isinstance(ref, str) and ref.strip() and not ref.startswith("-")
+                    and isinstance(paths, list) and paths
+                    and all(isinstance(path, str) and path.strip() and not Path(path).is_absolute() for path in paths)):
+                continue
+        raise ValueError(f"{field} entries must be paths or objects with repository and relative paths")
+    return value
+
+
+def _search_directories(entries, config_dir, work, clones):
+    directories = []
+    for entry in entries:
+        if isinstance(entry, str):
+            paths = [(config_dir / entry).resolve()]
+        else:
+            key = (entry["repository"], entry.get("ref", "HEAD"))
+            if key not in clones:
+                checkout = work / f"dependency-{len(clones)}"
+                _clone_repository(*key, checkout, config_dir)
+                clones[key] = checkout.resolve()
+            checkout = clones[key]
+            paths = [(checkout / path).resolve() for path in entry["paths"]]
+            if any(not path.is_relative_to(checkout) for path in paths):
+                raise ValueError("A LaTeX search directory is outside its dependency repository")
+        for path in paths:
+            if not path.is_dir():
+                raise ValueError(f"LaTeX search directory not found: {path}")
+            if path not in directories:
+                directories.append(path)
+    return directories
+
+
+@contextmanager
+def _tex_environment(checkout, book_folder, search_paths):
+    if not search_paths:
+        yield
+        return
+    directories = [".", str(book_folder)]
+    for folder in (checkout, *search_paths):
+        for root, children, _ in os.walk(folder):
+            children[:] = sorted(child for child in children if child != ".git")
+            if root not in directories:
+                directories.append(root)
+    previous = {name: os.environ.get(name) for name in ("TEXINPUTS", "BIBINPUTS")}
+    try:
+        for name, value in previous.items():
+            # The trailing empty component keeps TeX's distribution defaults.
+            os.environ[name] = os.pathsep.join([*directories, value or "", ""])
+        yield
+    finally:
+        for name, value in previous.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
+def _build_book(book_id, book, hub_version, cache, config_dir, search_entries, resolve_search_paths):
     book_version = book["version"]
-    key = hashlib.sha256(json.dumps([hub_version, book_version]).encode()).hexdigest()
+    versions = [hub_version, book_version]
+    if search_entries:
+        versions.append(search_entries)
+    key = hashlib.sha256(json.dumps(versions, sort_keys=True).encode()).hexdigest()
     target = cache / book_id / key / book_id
     ready = target / "build" / "html" / "index.html"
     if ready.is_file():
@@ -43,34 +129,23 @@ def _build_book(book_id, book, hub_version, cache, config_dir):
     with TemporaryDirectory(dir=cache) as directory:
         work = Path(directory).resolve()
         checkout = work / "checkout"
-        repository = book["repository"]
-        local = config_dir / repository
-        clone = ["git", "clone", "--no-checkout"]
-        if local.is_dir():
-            clone.append("--local")
-            repository = local.resolve().as_posix()
-        subprocess.run([*clone, "--", repository, checkout.as_posix()], check=True)
-        git = ["git", "-C", str(checkout)]
-        ref = book.get("ref", "HEAD")
-        # A non-default branch is present as a remote-tracking ref after clone.
-        remote_ref = f"refs/remotes/origin/{ref}"
-        if subprocess.run([*git, "show-ref", "--verify", "--quiet", remote_ref]).returncode == 0:
-            ref = remote_ref
-        subprocess.run([*git, "checkout", "--detach", ref], check=True)
-        if book.get("submodules", False):
-            subprocess.run([*git, "submodule", "update", "--init", "--recursive"], check=True)
+        _clone_repository(book["repository"], book.get("ref", "HEAD"), checkout, config_dir,
+                          submodules=book.get("submodules", False))
         tex = _checkout_file(checkout, book["main_tex"], f"{book_id}.main_tex")
         sphinx = work / "sphinx"
-        process_file(
-            str(tex), str(sphinx),
-            project_name=book.get("title", book_id),
-            author=book.get("author", book.get("authors", "")),
-            version=str(book_version),
-            depth=book.get("depth", 3),
-            mathjax_macros={**DEFAULT_MATHJAX_MACROS, **book.get("mathjax_macros", {})},
-            latex_numbering=book.get("latex_numbering", False),
-        )
-        built = make_html(str(sphinx), raise_on_error=True)
+        search_paths = resolve_search_paths(search_entries)
+        with _tex_environment(checkout, tex.parent, search_paths):
+            process_file(
+                str(tex), str(sphinx),
+                project_name=book.get("title", book_id),
+                author=book.get("author", book.get("authors", "")),
+                version=str(book_version),
+                depth=book.get("depth", 3),
+                mathjax_macros={**DEFAULT_MATHJAX_MACROS, **book.get("mathjax_macros", {})},
+                latex_numbering=book.get("latex_numbering", False),
+                latex_search_paths=search_paths,
+            )
+            built = make_html(str(sphinx), raise_on_error=True)
         if not (built / "index.html").is_file() or not (built / "_static").is_dir():
             raise RuntimeError(f"Sphinx did not produce a complete HTML site for {book_id}")
 
@@ -103,6 +178,8 @@ def build_hub(config_path, output, cache_dir):
     books = config.get("repositories")
     if not isinstance(books, dict) or not books:
         raise ValueError("repositories must be a nonempty JSON object")
+    shared = _search_entries(config.get("latex_search_paths", []), "latex_search_paths")
+    book_paths = {}
     for book_id, book in books.items():
         if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", book_id) or not isinstance(book, dict):
             raise ValueError(f"Invalid repository entry: {book_id}")
@@ -113,6 +190,7 @@ def build_hub(config_path, output, cache_dir):
                 raise ValueError(f"{book_id}.{field} must be a nonempty string")
         if not isinstance(book.get("mathjax_macros", {}), dict):
             raise ValueError(f"{book_id}.mathjax_macros must be a JSON object")
+        book_paths[book_id] = _search_entries(book.get("latex_search_paths", []), f"{book_id}.latex_search_paths")
 
     cache = Path(cache_dir).resolve()
     output = Path(output).resolve()
@@ -123,13 +201,20 @@ def build_hub(config_path, output, cache_dir):
     cache.mkdir(parents=True, exist_ok=True)
     inputs = []
     projects = {}
-    for order, (book_id, book) in enumerate(books.items()):
-        project = _build_book(book_id, book, hub_version, cache, config_path.parent)
-        inputs.append(project)
-        metadata = {**book, "title": book.get("title", book_id), "order": book.get("order", order)}
-        if book.get("repository_pdf"):
-            metadata["pdf"] = str(project / "book.pdf")
-        projects[book_id] = metadata
+    with TemporaryDirectory(dir=cache) as directory:
+        clones = {}
+
+        def resolve_search_paths(entries):
+            return _search_directories(entries, config_path.parent, Path(directory).resolve(), clones)
+
+        for order, (book_id, book) in enumerate(books.items()):
+            project = _build_book(book_id, book, hub_version, cache, config_path.parent,
+                                  [*book_paths[book_id], *shared], resolve_search_paths)
+            inputs.append(project)
+            metadata = {**book, "title": book.get("title", book_id), "order": book.get("order", order)}
+            if book.get("repository_pdf"):
+                metadata["pdf"] = str(project / "book.pdf")
+            projects[book_id] = metadata
     return generate_hub(inputs, output, config={**hub, "projects": projects}, config_dir=config_path.parent)
 
 

@@ -5,8 +5,8 @@ LATEX_REPLACEMENTS = []
 DEFAULT_MATHJAX_MACROS = {
     "ensuremath": ["{#1}", 1],
     "xspace": "",
-    "ltortoise": r"\unicode{x3014}",
-    "rtortoise": r"\unicode{x3015}",
+    "ltortoise": r"\unicode[Noto Sans CJK SC, Yu Gothic, Microsoft YaHei, PingFang SC, sans-serif]{x3014}",
+    "rtortoise": r"\unicode[Noto Sans CJK SC, Yu Gothic, Microsoft YaHei, PingFang SC, sans-serif]{x3015}",
     "ltsbrak": r"\mathopen{\ltortoise\mspace{1mu}}",
     "rtsbrak": r"\mathclose{\mspace{1mu}\rtortoise}",
     "LLcorner": r"\llcorner",
