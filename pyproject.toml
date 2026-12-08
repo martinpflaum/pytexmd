@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pytexmd"
-version = "1.1"
+version = "1.2"
 description = "Translate LaTeX documents to Markdown/MyST and HTML, with CLI and Sphinx integration."
 authors = [
     { name = "Martin Pflaum", email = "contact@martinpflaum.com" }
@@ -25,8 +25,8 @@ dependencies = [
     "sphinxcontrib-bibtex>=2.6,<3"
 ]
 [project.urls]
-Homepage = "https://github.com/yourusername/pytexmd"
-Repository = "https://github.com/yourusername/pytexmd"
+Homepage = "https://github.com/martinpflaum/pytexmd"
+Repository = "https://github.com/martinpflaum/pytexmd"
 
 [project.scripts]
 pytexmd = "pytexmd.cli:main"
