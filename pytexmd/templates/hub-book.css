@@ -1,0 +1,486 @@
+@import url("christmas-theme.css");
+@import url("pytexmd-lists.css");
+
+:root {
+  color-scheme: light dark;
+  --pytexmd-nav-font-size: .88rem;
+  --pytexmd-nav-title-size: 1.08rem;
+  --pytexmd-nav-theme-size: .76rem;
+  --pytexmd-nav-line-height: 1.5;
+  --pytexmd-hub-height: 3.75rem;
+  --hub-paper: #edf1f5;
+  --hub-header: rgb(246 249 252 / 80%);
+  --hub-card: rgb(255 255 255 / 66%);
+  --hub-secondary: #e4ebf1;
+  --hub-line: rgb(105 125 145 / 23%);
+  --hub-accent-bright: #80cfea;
+  --hub-rose: #c58ea5;
+  --hub-shadow: 0 12px 32px rgb(55 74 94 / 8%);
+  --hub-glow-cyan: rgb(155 207 232 / 34%);
+  --hub-glow-rose: rgb(219 173 192 / 23%);
+}
+
+body {
+  /* Furo's fixed body height otherwise limits the sticky bar's scroll range. */
+  height: auto;
+  min-height: 100%;
+  --color-foreground-primary: #29333e;
+  --color-foreground-secondary: #5f6e7d;
+  --color-foreground-muted: #82909e;
+  --color-background-primary: #f5f7fa;
+  --color-background-secondary: #e7edf2;
+  --color-background-hover: #dfe8ef;
+  --color-background-border: #d4dee7;
+  --color-brand-primary: #327e9e;
+  --color-brand-content: #a3637f;
+  --color-link: #2d7898;
+  --color-link--hover: #97617a;
+  --color-link-underline: rgb(45 120 152 / 35%);
+  --color-link-underline--hover: rgb(151 97 122 / 45%);
+  --color-inline-code-background: #e2eaf1;
+  --color-code-background: #edf2f6;
+  --color-code-foreground: #293642;
+  --color-admonition-background: #f5f8fb;
+  --color-admonition-title-background: #e1ebf2;
+  --color-admonition-title: #29333e;
+  background-color: var(--hub-paper);
+  background-image:
+    radial-gradient(circle at 0% 0%, var(--hub-glow-cyan), transparent 34rem),
+    radial-gradient(circle at 100% 18%, var(--hub-glow-rose), transparent 32rem);
+  background-attachment: fixed;
+}
+
+body[data-theme="dark"] {
+  color-scheme: dark;
+  --hub-paper: #151b23;
+  --hub-header: rgb(24 31 40 / 82%);
+  --hub-card: rgb(35 44 55 / 76%);
+  --hub-secondary: #293541;
+  --hub-line: rgb(170 197 218 / 17%);
+  --hub-accent-bright: #9de2f7;
+  --hub-rose: #d2a0b5;
+  --hub-shadow: 0 14px 36px rgb(0 0 0 / 24%);
+  --hub-glow-cyan: rgb(68 132 163 / 18%);
+  --hub-glow-rose: rgb(139 78 105 / 14%);
+  --color-foreground-primary: #e7edf3;
+  --color-foreground-secondary: #aab7c4;
+  --color-foreground-muted: #8291a1;
+  --color-background-primary: #1b232d;
+  --color-background-secondary: #242e39;
+  --color-background-hover: #303d49;
+  --color-background-border: #3a4652;
+  --color-brand-primary: #8bd7f1;
+  --color-brand-content: #d2a0b5;
+  --color-link: #8bd7f1;
+  --color-link--hover: #d2a0b5;
+  --color-link-underline: rgb(139 215 241 / 35%);
+  --color-link-underline--hover: rgb(210 160 181 / 45%);
+  --color-inline-code-background: #2b3743;
+  --color-code-background: #171f28;
+  --color-code-foreground: #e1e9f0;
+  --color-admonition-background: #222c37;
+  --color-admonition-title-background: #2c3946;
+  --color-admonition-title: #e7edf3;
+}
+
+@media (prefers-color-scheme: dark) {
+  body:not([data-theme="light"]):not([data-theme="christmas"]) {
+    color-scheme: dark;
+    --hub-paper: #151b23;
+    --hub-header: rgb(24 31 40 / 82%);
+    --hub-card: rgb(35 44 55 / 76%);
+    --hub-secondary: #293541;
+    --hub-line: rgb(170 197 218 / 17%);
+    --hub-accent-bright: #9de2f7;
+    --hub-rose: #d2a0b5;
+    --hub-shadow: 0 14px 36px rgb(0 0 0 / 24%);
+    --hub-glow-cyan: rgb(68 132 163 / 18%);
+    --hub-glow-rose: rgb(139 78 105 / 14%);
+    --color-foreground-primary: #e7edf3;
+    --color-foreground-secondary: #aab7c4;
+    --color-foreground-muted: #8291a1;
+    --color-background-primary: #1b232d;
+    --color-background-secondary: #242e39;
+    --color-background-hover: #303d49;
+    --color-background-border: #3a4652;
+    --color-brand-primary: #8bd7f1;
+    --color-brand-content: #d2a0b5;
+    --color-link: #8bd7f1;
+    --color-link--hover: #d2a0b5;
+    --color-link-underline: rgb(139 215 241 / 35%);
+    --color-link-underline--hover: rgb(210 160 181 / 45%);
+    --color-inline-code-background: #2b3743;
+    --color-code-background: #171f28;
+    --color-code-foreground: #e1e9f0;
+    --color-admonition-background: #222c37;
+    --color-admonition-title-background: #2c3946;
+    --color-admonition-title: #e7edf3;
+  }
+}
+
+/* Keep seasonal accents behind the reading surface and its existing colors. */
+:root[data-season="christmas"] body { --hub-glow-cyan: rgb(110 160 132 / 26%); --hub-glow-rose: rgb(185 105 112 / 22%); }
+:root[data-season="easter"] body { --hub-glow-cyan: rgb(166 152 213 / 25%); --hub-glow-rose: rgb(232 190 135 / 23%); }
+:root[data-season="christmas"] body[data-theme="dark"] { --hub-glow-cyan: rgb(70 135 100 / 18%); --hub-glow-rose: rgb(155 70 80 / 16%); }
+:root[data-season="easter"] body[data-theme="dark"] { --hub-glow-cyan: rgb(130 110 175 / 19%); --hub-glow-rose: rgb(170 135 80 / 14%); }
+@media (prefers-color-scheme: dark) {
+  :root[data-season="christmas"] body:not([data-theme="light"]):not([data-theme="christmas"]) { --hub-glow-cyan: rgb(70 135 100 / 18%); --hub-glow-rose: rgb(155 70 80 / 16%); }
+  :root[data-season="easter"] body:not([data-theme="light"]):not([data-theme="christmas"]) { --hub-glow-cyan: rgb(130 110 175 / 19%); --hub-glow-rose: rgb(170 135 80 / 14%); }
+}
+
+body[data-theme="christmas"] {
+  --hub-paper: var(--christmas-paper); --hub-header: #f0dfc3; --hub-card: var(--christmas-cream);
+  --hub-secondary: #ecdbbd; --hub-line: #c9aa7a; --hub-accent-bright: #9c3d26;
+  --hub-rose: #a45041; --hub-shadow: 0 12px 30px #63401524;
+  --color-link-underline: rgb(152 36 56 / 40%); --color-link-underline--hover: rgb(112 25 42 / 55%);
+  --color-inline-code-background: #f5e5e3; --color-code-background: #fff4f1; --color-code-foreground: #351d20;
+  --color-admonition-background: #fffaf8; --color-admonition-title-background: #f8e7e6; --color-admonition-title: #351d20;
+  --color-problematic: #a00000; --color-foreground-border: #8c686b; --color-background-item: #dfc3c2;
+  --color-background-hover--transparent: #f4dedc00; --color-brand-visited: #792436;
+  --color-highlighted-background: #fbe4df; --color-highlight-on-target: #fff1bd;
+  --color-guilabel-background: #f8e7e6; --color-guilabel-border: #dfc3c2;
+  --color-api-keyword: var(--color-foreground-primary); --color-api-added: #21632c; --color-api-added-border: #38a84d;
+  --color-api-changed: #046172; --color-api-changed-border: #06a1bc; --color-api-deprecated: #605706;
+  --color-api-deprecated-border: #c1a900; --color-api-removed: #a00000; --color-api-removed-border: #d54d4d;
+  --color-card-border: var(--color-background-border); --color-card-background: #fffaf8;
+  --color-card-marginals-background: var(--color-background-secondary);
+}
+:root[data-santa="true"] body[data-theme="christmas"] .pytexmd-hub-home::after {
+  content: ""; display: inline-block; width: 1.25rem; height: 1.25rem; margin-left: .3rem;
+  vertical-align: middle; background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23a42539' d='M4 23C7 9 14 2 24 5c-5 2-4 8 1 11l2 7z'/%3E%3Crect x='3' y='21' width='26' height='6' rx='3' fill='%23fff' stroke='%23982438'/%3E%3Ccircle cx='25' cy='6' r='4' fill='%23fff' stroke='%23982438'/%3E%3C/svg%3E");
+}
+
+::selection { background: rgb(128 207 234 / 32%); }
+
+.pytexmd-hub-nav {
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+  height: var(--pytexmd-hub-height);
+  padding: 0 1.5rem;
+  background: var(--hub-header);
+  border-bottom: 1px solid var(--hub-line);
+  backdrop-filter: blur(20px) saturate(135%);
+  -webkit-backdrop-filter: blur(20px) saturate(135%);
+  transform: translateY(0);
+  transition: transform 180ms ease;
+  font: var(--pytexmd-nav-font-size)/var(--pytexmd-nav-line-height) system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.pytexmd-hub-nav[data-nav-hidden="true"] {
+  transform: translateY(calc(-100% - 1px));
+}
+.pytexmd-hub-inner {
+  max-width: 75rem;
+  height: 100%;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+}
+.pytexmd-hub-home,
+.pytexmd-hub-home:link,
+.pytexmd-hub-home:visited {
+  flex: none;
+  color: var(--color-foreground-primary);
+  font-size: var(--pytexmd-nav-title-size);
+  font-weight: 720;
+  letter-spacing: -.02em;
+  text-decoration: none;
+}
+.pytexmd-hub-home:hover { color: var(--color-brand-primary); text-decoration: none; }
+.pytexmd-hub-logo {
+  width: 1.65rem;
+  height: 1.65rem;
+  margin-inline-end: .45rem;
+  object-fit: contain;
+  vertical-align: middle;
+}
+.pytexmd-hub-book,
+.pytexmd-hub-book:link,
+.pytexmd-hub-book:visited {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  padding-left: 1.25rem;
+  border-left: 1px solid var(--hub-line);
+  color: var(--color-foreground-muted);
+  text-align: left;
+  text-overflow: ellipsis;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.pytexmd-hub-book:hover { color: var(--color-brand-primary); text-decoration: underline; }
+.pytexmd-hub-book:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.pytexmd-hub-links { display: flex; flex: none; align-items: center; gap: 1.35rem; margin-left: auto; }
+.pytexmd-hub-index,
+.pytexmd-hub-index:link,
+.pytexmd-hub-index:visited,
+.pytexmd-hub-source,
+.pytexmd-hub-source:link,
+.pytexmd-hub-source:visited {
+  flex: none;
+  color: var(--color-foreground-secondary);
+  font-size: var(--pytexmd-nav-font-size);
+  font-weight: 550;
+}
+.pytexmd-hub-index:hover,
+.pytexmd-hub-source:hover { color: var(--color-brand-primary); text-decoration: none; }
+.pytexmd-hub-menu {
+  display: none;
+  flex: none;
+  align-items: center;
+  color: var(--color-foreground-secondary);
+  cursor: pointer;
+}
+.pytexmd-hub-menu:hover { color: var(--color-brand-primary); }
+.pytexmd-hub-theme-toggle {
+  flex: none;
+  padding: .35rem .75rem;
+  border: 1px solid var(--hub-line);
+  border-radius: 999px;
+  background: var(--hub-card);
+  color: var(--color-foreground-secondary);
+  font: 550 var(--pytexmd-nav-theme-size)/1.2 system-ui, sans-serif;
+  cursor: pointer;
+}
+.pytexmd-hub-theme-toggle:hover { border-color: var(--hub-accent-bright); color: var(--color-brand-primary); }
+
+/* Source files remain in the build for tooling, but the reader UI does not
+   need a source-view button beside the theme control. */
+.view-this-page,
+.edit-this-page,
+.content-icon-container .theme-toggle-content,
+.toc-drawer,
+.pytexmd-hub-toc,
+#__toc,
+label[for="__toc"] { display: none !important; }
+
+/* Keep Furo's sticky navigation below the hub bar, like the reference site. */
+.sidebar-sticky {
+  top: calc(var(--pytexmd-hub-height) + .5rem) !important;
+  max-height: calc(100vh - var(--pytexmd-hub-height) - .5rem);
+}
+/* The hub bar also owns the mobile navigation and theme controls. */
+.mobile-header { display: none !important; }
+.sidebar-drawer {
+  background: var(--hub-header);
+  border-right: 1px solid var(--hub-line);
+  backdrop-filter: blur(18px) saturate(125%);
+  -webkit-backdrop-filter: blur(18px) saturate(125%);
+}
+.sidebar-brand { display: none; }
+.sidebar-search-container,
+.sidebar-search-container:hover,
+.sidebar-search-container:focus-within {
+  overflow: hidden;
+  margin-right: 1rem;
+  margin-left: 1rem;
+  border: 1px solid var(--hub-line);
+  border-radius: 999px;
+  background: var(--hub-card) !important;
+}
+.sidebar-search-container:focus-within { border-color: var(--hub-accent-bright); }
+.sidebar-search {
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: transparent !important;
+}
+.sidebar-tree .current > a,
+.sidebar-tree a:hover { color: var(--color-brand-primary); }
+
+.content article { letter-spacing: .002em; }
+.content h1, .content h2, .content h3, .content h4 {
+  color: var(--color-foreground-primary);
+  font-weight: 680;
+  letter-spacing: -.02em;
+}
+.content h1 {
+  margin-bottom: 1.5rem;
+  padding: 0 0 .9rem;
+  border: 0;
+  border-bottom: 1px solid var(--hub-line);
+  border-radius: 0;
+  font-size: 2rem;
+}
+.content h2 { font-size: 1.5rem; }
+.content h3 { font-size: 1.2rem; }
+.content a.headerlink { color: var(--color-brand-primary); }
+
+/* Chapter tables of contents are navigation, not ordinary bulleted prose. */
+.content .toctree-wrapper { margin: 1.4rem 0; }
+.content .toctree-wrapper > ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: .85rem;
+}
+.content .toctree-wrapper > ul > li { margin: 0; }
+.content .toctree-wrapper > ul > li > a,
+.content .toctree-wrapper > ul > li > a:visited {
+  display: block;
+  padding: .58rem .8rem;
+  border: 1px solid var(--hub-line);
+  border-radius: 9px;
+  background: var(--hub-card);
+  color: var(--color-foreground-primary);
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color .15s, background-color .15s;
+}
+.content .toctree-wrapper > ul > li > a:hover {
+  border-color: var(--hub-accent-bright);
+  background: var(--hub-secondary);
+  color: var(--color-brand-primary);
+}
+.content .toctree-wrapper ul ul {
+  list-style: none;
+  margin: .35rem 0 .2rem .8rem;
+  padding: .15rem 0 .15rem .8rem;
+  border-left: 2px solid var(--hub-line);
+}
+.content .toctree-wrapper ul ul li { margin: 0; }
+.content .toctree-wrapper ul ul a,
+.content .toctree-wrapper ul ul a:link,
+.content .toctree-wrapper ul ul a:visited {
+  display: block;
+  padding: .2rem .4rem;
+  border-radius: 5px;
+  color: var(--color-foreground-secondary);
+  font-size: .92rem;
+  font-weight: 450;
+  text-decoration: none;
+}
+.content .toctree-wrapper ul ul a:hover {
+  background: var(--hub-secondary);
+  color: var(--color-brand-primary);
+}
+
+.admonition {
+  overflow: hidden;
+  border: 1px solid var(--hub-line);
+  border-radius: 12px;
+  background: var(--hub-card);
+  box-shadow: var(--hub-shadow);
+}
+.admonition-title { border-radius: 0; }
+.pytexmd-admonition { border-top: 3px solid var(--color-brand-primary); }
+.pytexmd-admonition.proof { border-top-color: var(--hub-rose); }
+
+.highlight {
+  overflow: hidden;
+  border: 1px solid var(--hub-line);
+  border-radius: 12px;
+}
+.highlight pre { background: transparent; }
+code.literal { border-radius: 5px; }
+.table-wrapper { border-radius: 12px; }
+.pytexmd-table { background: var(--hub-card); }
+.math-wrapper { border-radius: 8px; }
+
+/* Transparent TeX diagrams are usually drawn in black. Give them a quiet
+   light backing in dark mode instead of inverting colored illustrations. */
+body[data-theme="dark"] .content img[alt="Figure made with TikZ"]:not([data-dark-diagram-active]),
+body[data-theme="dark"] .content img[src*="/tikz-"]:not([data-dark-diagram-active]),
+body[data-theme="dark"] .content img[src*=".svg"]:not(.only-dark):not([data-dark-diagram-active]) {
+  box-sizing: border-box;
+  padding: .5rem .65rem;
+  border: 1px solid #d4dee7;
+  border-radius: 10px;
+  background: #f4f7fa;
+}
+@media (prefers-color-scheme: dark) {
+  body:not([data-theme="light"]):not([data-theme="christmas"]) .content img[alt="Figure made with TikZ"]:not([data-dark-diagram-active]),
+  body:not([data-theme="light"]):not([data-theme="christmas"]) .content img[src*="/tikz-"]:not([data-dark-diagram-active]),
+  body:not([data-theme="light"]):not([data-theme="christmas"]) .content img[src*=".svg"]:not(.only-dark):not([data-dark-diagram-active]) {
+    box-sizing: border-box;
+    padding: .5rem .65rem;
+    border: 1px solid #d4dee7;
+    border-radius: 10px;
+    background: #f4f7fa;
+  }
+}
+
+.related-pages {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 1rem;
+  clear: both;
+}
+.related-pages a.next-page,
+.related-pages a.prev-page,
+.related-pages a.next-page:link,
+.related-pages a.prev-page:link,
+.related-pages a.next-page:visited,
+.related-pages a.prev-page:visited {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  min-width: 0;
+  max-width: 50%;
+  padding: .8rem 1rem;
+  border: 1px solid var(--hub-line);
+  border-radius: 12px;
+  background: var(--hub-card);
+  color: var(--color-foreground-primary);
+  text-decoration: none;
+  transition: border-color .15s, background-color .15s;
+}
+.related-pages a.prev-page { order: 0; float: none; clear: none; text-align: left; }
+.related-pages a.next-page { order: 1; float: none; clear: none; margin-left: auto; text-align: right; }
+.related-pages a.next-page:hover,
+.related-pages a.prev-page:hover {
+  border-color: var(--hub-accent-bright);
+  background: var(--hub-secondary);
+  color: var(--color-brand-primary);
+}
+.related-pages a.next-page svg,
+.related-pages a.prev-page svg { flex: none; color: var(--color-brand-primary); }
+.related-pages .page-info { min-width: 0; }
+.related-pages .page-info .context {
+  font-size: .7rem;
+  font-weight: 650;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.related-pages .page-info .title { font-size: .92rem; font-weight: 600; line-height: 1.35; }
+.back-to-top {
+  border: 1px solid var(--hub-line);
+  border-radius: 999px;
+  background: var(--hub-card);
+}
+
+@media (max-width: 67em) {
+  .pytexmd-hub-menu { display: inline-flex; }
+  #__navigation:checked ~ .page .sidebar-drawer {
+    top: var(--pytexmd-hub-height);
+    height: calc(100vh - var(--pytexmd-hub-height));
+  }
+  .pytexmd-hub-nav[data-nav-hidden="true"] ~ #__navigation:checked ~ .page .sidebar-drawer {
+    top: 0;
+    height: 100vh;
+  }
+}
+@media (max-width: 40rem) {
+  .pytexmd-hub-nav { padding: 0 .9rem; }
+  .pytexmd-hub-inner { gap: .75rem; }
+  .pytexmd-hub-home { max-width: 25%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pytexmd-hub-index { display: none; }
+  .pytexmd-hub-source { display: none; }
+  .pytexmd-hub-links { gap: .75rem; }
+  .related-pages { flex-direction: column; }
+  .related-pages a.next-page,
+  .related-pages a.prev-page { width: 100%; max-width: 100%; }
+  .content h1 { font-size: 1.65rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pytexmd-hub-nav { transition: none; }
+}
+
+@media print {
+  .pytexmd-hub-nav { display: none !important; }
+  body { background: #fff; }
+  .admonition { box-shadow: none; }
+}

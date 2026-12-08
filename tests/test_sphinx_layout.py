@@ -1,12 +1,17 @@
 import tempfile
 import unittest
 import ast
+import json
+import os
+import subprocess
 from html.parser import HTMLParser
 from pathlib import Path
+from unittest.mock import patch
 
 from sphinx.cmd.build import build_main
 
 from pytexmd.sphinx_doc import _ensure_mathjax_manual_tags, create_config_file
+from pytexmd.filter import string_to_tree
 
 
 class _DivBalanceParser(HTMLParser):
@@ -29,6 +34,91 @@ class _DivBalanceParser(HTMLParser):
 
 
 class SphinxLayoutTests(unittest.TestCase):
+    def test_color_reset_before_paragraph_builds_valid_html(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            create_config_file(str(root), "Colors", "Author", "1.0")
+            source = root / "source"
+            generated_css = (source / "_static/pytexmd.css").read_text(encoding="utf-8")
+            template_css = (Path(__file__).parents[1] / "pytexmd/templates/pytexmd.css").read_text(encoding="utf-8")
+            self.assertEqual(generated_css, template_css)
+            (source / "references.bib").write_text("", encoding="utf-8")
+            document = string_to_tree(
+                "\\begin{document}\n\\chapter{Colors}\n"
+                "\\textbf{to do:} \\color{red} Change signature. \\color{black}\n"
+                "\\para Ordinary paragraph. \\textcolor{blue}{Blue text} "
+                "\\colorbox{yellow}{\\textcolor{black}{Black text}}\n"
+                "\\end{document}"
+            )
+            (source / "index.md").write_text(document.to_string(), encoding="utf-8")
+            output = root / "build"
+            self.assertEqual(build_main(["-b", "html", str(source), str(output)]), 0)
+            for name in ("christmas-theme.css", "christmas-lantern.png", "christmas-snowdrifts.png"):
+                self.assertTrue((output / "_static" / name).is_file())
+            page = output / "index.html"
+            html = page.read_text(encoding="utf-8")
+            self.assertIn("_static/pytexmd-theme.js", html)
+            self.assertIn('<span style="color: red"> Change signature. </span></p>', html)
+            self.assertIn('<p>Ordinary paragraph.', html)
+            self.assertIn('<span style="color: blue">Blue text</span>', html)
+            self.assertIn('<span style="color: black">Black text</span>', html)
+
+            browser = os.environ.get("PYTEXMD_TEST_BROWSER")
+            if browser:
+                script = """<script>
+const paragraph = document.querySelector('.pytexmd-admonition.paragraph p:not(.admonition-title)');
+const red = [...document.querySelectorAll('span')].find(x => x.textContent.includes('Change signature.'));
+const black = [...document.querySelectorAll('span')].find(x => x.style.color === 'black' && x.textContent === 'Black text');
+const results = {};
+for (const theme of ['light', 'dark']) {
+  document.body.dataset.theme = theme;
+  results[theme] = [getComputedStyle(paragraph).color, getComputedStyle(paragraph.parentElement).color,
+                    getComputedStyle(red).color, getComputedStyle(black).color];
+}
+document.body.dataset.colorResults = JSON.stringify(results);
+</script>"""
+                page.write_text(html.replace("</body>", script + "</body>"), encoding="utf-8")
+                result = subprocess.run(
+                    [browser, "--headless=new", "--disable-gpu", "--no-sandbox",
+                     "--user-data-dir=" + str(root / "browser-profile"), "--dump-dom", page.as_uri()],
+                    capture_output=True, text=True, timeout=60, check=True,
+                )
+                class ResultsParser(HTMLParser):
+                    results = None
+
+                    def handle_starttag(self, tag, attrs):
+                        if tag == "body":
+                            self.results = dict(attrs).get("data-color-results")
+
+                parser = ResultsParser()
+                parser.feed(result.stdout)
+                colors = json.loads(parser.results)
+                for theme in ("light", "dark"):
+                    paragraph, parent, red, black = colors[theme]
+                    self.assertEqual(paragraph, parent)
+                    self.assertEqual(red, "rgb(255, 0, 0)")
+                    self.assertEqual(black, "rgb(0, 0, 0)")
+                self.assertNotEqual(colors["light"][0], colors["dark"][0])
+
+    def test_raster_tikz_uses_resolution_as_pixel_density(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            create_config_file(str(root), "TikZ", "Author", "1.0")
+            source = root / "source"
+            (source / "references.bib").write_text("", encoding="utf-8")
+            (source / "index.md").write_text(
+                "# Page\n\n```{tikz}\n:xscale: 50\n\n\\draw (0,0)--(1,1);\n```\n",
+                encoding="utf-8",
+            )
+            with (source / "conf.py").open("a", encoding="utf-8") as config:
+                config.write("\ntikz_proc_suite = 'GhostScript'\n")
+            with patch("sphinxcontrib.tikz.render_tikz", return_value="_images/tikz-test.png"), \
+                 patch("shutil.which", return_value="executable"):
+                self.assertEqual(build_main(["-b", "html", str(source), str(root / "build")]), 0)
+            html = (root / "build" / "index.html").read_text(encoding="utf-8")
+            self.assertIn('width="50%"', html)
+            self.assertIn('srcset="_images/tikz-test.png 3.4722222222222223x"', html)
+
     def test_config_uses_supplied_mathjax_macros(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -57,9 +147,10 @@ class SphinxLayoutTests(unittest.TestCase):
             self.assertEqual(
                 ast.literal_eval(assignment.value)["tex"]["macros"], macros
             )
-            self.assertEqual(
-                ast.literal_eval(assignment.value)["tex"]["tags"], "ams"
-            )
+            config = ast.literal_eval(assignment.value)
+            self.assertEqual(config["tex"]["tags"], "ams")
+            self.assertIn("[tex]/mathtools", config["loader"]["load"])
+            self.assertIn("mathtools", config["tex"]["packages"]["[+]"])
 
     def test_older_config_is_migrated_without_overriding_explicit_tag_mode(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -97,7 +188,7 @@ class SphinxLayoutTests(unittest.TestCase):
                 "1.0",
             )
             source = root / "source"
-            (source / "_static").mkdir()
+            (source / "_static").mkdir(exist_ok=True)
             (source / "references.bib").write_text("", encoding="utf-8")
             (source / "index.md").write_text(
                 """# Page

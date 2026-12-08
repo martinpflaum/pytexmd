@@ -1,0 +1,190 @@
+/* Shared artwork and finishes for the library and Furo reading pages. */
+:root[data-theme="christmas"],
+body[data-theme="christmas"] {
+  color-scheme: light;
+  --christmas-paper: #f6ecd9;
+  --christmas-cream: #fff8eb;
+  --christmas-ink: #32261c;
+  --christmas-green: #193b2a;
+  --christmas-red: #84232b;
+  --christmas-gold: #ad7a34;
+  --christmas-serif: Georgia, "Times New Roman", serif;
+  --christmas-velvet: linear-gradient(105deg, #66171e, #8b2630 48%, #66171e);
+  --christmas-snow: radial-gradient(ellipse 75% 82% at 50% 0, #fffdf6 0 89%, transparent 100%)
+    repeat-x left top / 2.4rem .42rem;
+}
+
+body[data-theme="christmas"] {
+  --color-foreground-primary: var(--christmas-ink);
+  --color-foreground-secondary: #604d39;
+  --color-foreground-muted: #705b42;
+  --color-background-primary: var(--christmas-paper);
+  --color-background-secondary: #ecdbbd;
+  --color-background-hover: #e7d2ab;
+  --color-background-border: #cfb184;
+  --color-brand-primary: var(--christmas-red);
+  --color-brand-content: var(--christmas-red);
+  --color-link: var(--christmas-red);
+  --color-link--hover: #61171f;
+  background: var(--christmas-paper);
+}
+
+:root[data-theme="christmas"] .top-nav,
+body[data-theme="christmas"] :is(.pytexmd-hub-nav, .mobile-header) {
+  background: var(--christmas-snow), var(--christmas-velvet);
+  border-bottom: 2px solid #d5ab61;
+  color: var(--christmas-cream);
+  box-shadow: 0 3px 12px #542c2140;
+  font-family: var(--christmas-serif);
+}
+
+:root[data-theme="christmas"] .top-nav :is(.wordmark, .top-nav-links > a),
+body[data-theme="christmas"] .pytexmd-hub-nav :is(a, label),
+body[data-theme="christmas"] .mobile-header :is(a, label, .brand) {
+  color: var(--christmas-cream);
+}
+
+:root[data-theme="christmas"] .top-nav a:hover,
+body[data-theme="christmas"] .pytexmd-hub-nav :is(a, label):hover {
+  color: #ffdda0;
+}
+
+:root[data-theme="christmas"] .theme-toggle,
+body[data-theme="christmas"] .pytexmd-hub-theme-toggle,
+body[data-theme="christmas"] .pytexmd-theme-toggle {
+  border: 1px solid #ba8c43;
+  border-radius: 999px;
+  background: #fff0cf;
+  color: #651a21;
+  font: 600 .82rem/1.2 Georgia, serif;
+  padding: .35rem .75rem;
+  cursor: pointer;
+}
+
+:root[data-theme="christmas"] :is(.hero h1, .collection h2),
+body[data-theme="christmas"] .content :is(h1, h2, h3, h4) {
+  color: var(--christmas-green);
+  font-family: var(--christmas-serif);
+}
+
+:root[data-theme="christmas"] .hero,
+body[data-theme="christmas"] .content article > section > h1 {
+  border-bottom: 1px solid var(--christmas-gold);
+}
+
+:root[data-theme="christmas"] .book { --card-accent: var(--christmas-velvet); }
+
+:root[data-theme="christmas"] .hero-mark {
+  order: 1;
+  flex: 0 0 clamp(10rem, 24vw, 19rem);
+  height: auto;
+  aspect-ratio: 3 / 2;
+  margin: 0 0 0 auto;
+  border: 0;
+  border-radius: 0;
+  background: url("christmas-lantern.png") center / contain no-repeat;
+  box-shadow: none;
+  backdrop-filter: none;
+  color: transparent;
+}
+
+body[data-theme="christmas"] .content article {
+  font-family: var(--christmas-serif);
+}
+
+body[data-theme="christmas"] .content article > section > h1:first-child {
+  min-height: 5rem;
+  padding: .25rem 7rem .75rem 0;
+  background: url("christmas-lantern.png") top right / 7rem auto no-repeat;
+}
+
+body[data-theme="christmas"] .admonition {
+  overflow: hidden;
+  border: 1px solid #c5a16e;
+  border-radius: .9rem;
+  background: var(--christmas-cream);
+  color: var(--christmas-ink);
+  box-shadow: 0 .25rem .65rem #63401526;
+  --color-link: var(--christmas-red);
+  --color-link--hover: #61171f;
+  --color-link--visited: #792436;
+  --color-link--visited--hover: #61171f;
+}
+
+body[data-theme="christmas"] .admonition > .admonition-title {
+  border-bottom: 5px solid transparent;
+  border-radius: 0;
+  background: var(--christmas-snow) padding-box,
+    var(--christmas-velvet) padding-box,
+    repeating-linear-gradient(130deg, #a3232e 0 5px, #fff8ed 5px 10px) border-box;
+  color: var(--christmas-cream);
+  font-family: var(--christmas-serif);
+}
+
+body[data-theme="christmas"] .admonition > .admonition-title::before {
+  background-color: currentColor;
+}
+
+/* Keep the scene in Furo's main pane, with the navigation drawer alongside it. */
+body[data-theme="christmas"] .page > .main {
+  flex-wrap: wrap;
+  align-content: space-between;
+}
+
+@media screen {
+  :root[data-theme="christmas"] body {
+    display: flex;
+    flex-direction: column;
+  }
+
+  :root[data-theme="christmas"] .site-footer { margin-block-start: auto; }
+
+  body[data-theme="christmas"] > .pytexmd-hub-nav { box-sizing: border-box; }
+
+  body[data-theme="christmas"] > .page {
+    min-height: calc(100vh - var(--pytexmd-hub-height, 0px));
+    min-height: calc(100dvh - var(--pytexmd-hub-height, 0px));
+  }
+}
+
+:root[data-theme="christmas"] .site-footer::after,
+body[data-theme="christmas"] .page > .main::after {
+  content: "";
+  display: block;
+  width: 100%;
+  flex: 0 0 100%;
+  aspect-ratio: 1440 / 300;
+  background: url("christmas-snowdrifts.png") center bottom / 100% auto no-repeat;
+  pointer-events: none;
+}
+
+@media (max-width: 46rem) {
+  :root[data-theme="christmas"] .hero-mark {
+    order: 0;
+    flex-basis: auto;
+    width: 9rem;
+    margin-inline: auto;
+  }
+  body[data-theme="christmas"] .content article > section > h1:first-child {
+    min-height: 3.5rem;
+    padding-right: 4.5rem;
+    background-size: 4.5rem auto;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  html body[data-theme="christmas"] .only-light { display: block !important; }
+  html body[data-theme="christmas"] .only-dark { display: none !important; }
+}
+
+@media print {
+  :root[data-theme="christmas"] .hero-mark,
+  :root[data-theme="christmas"] .site-footer::after,
+  body[data-theme="christmas"] .page > .main::after,
+  .pytexmd-theme-toggle { display: none; }
+  body[data-theme="christmas"] .content article > section > h1:first-child {
+    min-height: 0;
+    padding-right: 0;
+    background-image: none;
+  }
+}

@@ -1,6 +1,22 @@
 __all__ = ["get_all_allchars_no_abc","save_command_split","first_char_brace","split_on_first_brace","split_rename","split_on_next","begin_end_split","position_of"]
 
+import re
 from typing import Tuple, List, Optional, Union, Callable
+
+
+_LIST_TOKENS = re.compile(r"\\begin\{[^}]+\}|\\end\{[^}]+\}|\\item(?![A-Za-z])")
+
+
+def outer_list_items(source):
+    """Yield item markers in the current list, excluding nested environments."""
+    depth = 0
+    for match in _LIST_TOKENS.finditer(source):
+        if match[0].startswith(r"\begin"):
+            depth += 1
+        elif match[0].startswith(r"\end"):
+            depth = max(0, depth - 1)
+        elif not depth:
+            yield match
 
 def get_all_allchars_no_abc()->str:
     """
@@ -210,13 +226,10 @@ def split_on_next(string:str, split_on:str, save_split:bool = True)->Tuple[str,s
     if not isinstance(split_on,str):
         raise ValueError("split_on must be a string")
     
-    if save_split:
-        tmp = save_command_split(string,split_on)
-    else:
-        tmp = string.split(split_on)
-    pre = tmp[0]
-    post = string[len(pre + split_on):]
-    return pre, post
+    position = position_of(string, split_on, save_split)
+    if position == -1:
+        return string, ""
+    return string[:position], string[position + len(split_on):]
 
 def begin_end_split(string:str, begin_name:str, end_name:str, save_split:bool = False)->Tuple[str,str,str]:
     """
@@ -249,6 +262,52 @@ def begin_end_split(string:str, begin_name:str, end_name:str, save_split:bool = 
         raise ValueError("begin_name must be a string")
     if not isinstance(end_name,str):
         raise ValueError("end_name must be a string")
+    if (type(string) is str and type(begin_name) is str and type(end_name) is str
+            and type(save_split) is bool and begin_name and end_name):
+        delimiters = get_all_allchars_no_abc()
+        begin_command = save_split and re.fullmatch(r"\\[A-Za-z@]+\*?", begin_name)
+        end_command = save_split and re.fullmatch(r"\\[A-Za-z@]+\*?", end_name)
+
+        def find(token, start, command):
+            pos = string.find(token, start)
+            while command and pos != -1:
+                end = pos + len(token)
+                if end == len(string) or string[end] in delimiters:
+                    break
+                pos = string.find(token, pos + 1)
+            return pos
+
+        first = find(begin_name, 0, begin_command)
+        pre = string if first == -1 else string[:first]
+        cursor = len(string) if first == -1 else first + len(begin_name)
+        posbegin = find(begin_name, cursor, begin_command)
+        posend = find(end_name, cursor, end_command)
+        begin_num = 1
+        parts = []
+        while True:
+            if posbegin != -1 and posbegin < posend:
+                parts.append(string[cursor:posbegin + len(begin_name)])
+                cursor = posbegin + len(begin_name)
+                begin_num += 1
+            else:
+                begin_num -= 1
+                if posend == -1:
+                    parts.append(string[cursor:])
+                    if begin_num == 0:
+                        return pre, "".join(parts), ""
+                    parts.append(end_name)
+                    cursor = len(string)
+                else:
+                    parts.append(string[cursor:posend])
+                    cursor = posend + len(end_name)
+                    if begin_num == 0:
+                        return pre, "".join(parts), string[cursor:]
+                    parts.append(end_name)
+            if posbegin != -1 and posbegin < cursor:
+                posbegin = find(begin_name, cursor, begin_command)
+            if posend != -1 and posend < cursor:
+                posend = find(end_name, cursor, end_command)
+
     pre,xanda = split_on_next(string,begin_name,save_split)
     begin_num = 1
     middle = ""
@@ -296,13 +355,17 @@ def position_of(string:str, begin_name:str, save_split:bool = True)->int:
         raise ValueError("Input must be a string")
     if not isinstance(begin_name,str):
         raise ValueError("begin_name must be a string")
-    if begin_name in string:
-        if save_split:
-            tmp = save_command_split(string,begin_name)
-        else:
-            tmp = string.split(begin_name)
-        if len(tmp) == 1:
-            return -1
-        return len(tmp[0])
-    else:
-        return -1
+    if not begin_name and not save_split:
+        raise ValueError("empty separator")
+    position = string.find(begin_name)
+    if not save_split or position == -1 or not re.fullmatch(r"\\[A-Za-z@]+\*?", begin_name):
+        return position
+    delimiters = get_all_allchars_no_abc()
+    while position != -1:
+        end = position + len(begin_name)
+        if end == len(string):
+            return position
+        if string[end] in delimiters:
+            return position
+        position = string.find(begin_name, position + 1)
+    return -1

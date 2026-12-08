@@ -6,10 +6,56 @@ from pytexmd.filter import core
 from pytexmd.filter.core import Document, Undefined
 from pytexmd.filter.equations import DefaultEquation, DefaultEquationSearcher
 from pytexmd.filter.file_maker import write_section_files
+from pytexmd.filter.file_maker import string_to_tree
 from pytexmd.filter.text import TheoremElement, TheoremSearcher, get_theoremSearchers
 
 
 class ManualNumberingTests(unittest.TestCase):
+    def convert(self, content):
+        return string_to_tree(r"\begin{document}" + content + r"\end{document}").to_string()
+
+    def test_figure_subfigure_graphics_and_tikz(self):
+        output = self.convert(r"""
+\begin{figure}[ht]
+\centering
+\begin{subfigure}[b]{.45\textwidth}
+\includegraphics[width=.8\linewidth]{images/sample.png}
+\caption{(a) A \textbf{picture}}\label{fig:a}
+\end{subfigure}
+\begin{subfigure}{.45\textwidth}
+\begin{tikzpicture}[scale=2]\node {$x_1$};\end{tikzpicture}
+\caption{(b) Drawing}\label{fig:b}
+\end{subfigure}
+\caption{Figure 7: Comparison}\label{fig:all}
+\end{figure}
+See \ref{fig:a} and \ref{fig:all}.
+""")
+        self.assertIn("{image} images/sample.png", output)
+        self.assertIn(":width: 80%", output)
+        self.assertIn("(a) A **picture**", output)
+        self.assertIn(r"\node {$x_1$};", output)
+        self.assertIn("{tikz}", output)
+        self.assertIn("Figure 7: Comparison", output)
+        self.assertIn("(fig:a_0)=", output)
+        self.assertIn("[subfigure](#fig:a_0)", output)
+        self.assertNotIn("numref", output)
+        self.assertNotIn(r"\caption", output)
+
+    def test_table_preserves_caption_math_and_references(self):
+        output = self.convert(r"""
+\begin{table*}[t]
+\caption[Short]{Table 4: Values}\label{tab:values}
+\begin{tabular}{lc}\hline Name & Value \\ First & $x$ \\ \hline\end{tabular}
+\end{table*}
+\ref{tab:values}
+""")
+        self.assertIn('<table class="pytexmd-table">', output)
+        self.assertIn("Table 4: Values", output)
+        self.assertIn("Name", output)
+        self.assertIn("$x$", output)
+        self.assertIn("[table](#tab:values_0)", output)
+        self.assertNotIn(r"\hline", output)
+
     def setUp(self):
         core.LABEL_TO_LABEL_TYPE.clear()
         core.LABEL_TO_RENAME.clear()

@@ -13,6 +13,16 @@ examples/tex/
 
 build
 dist
+node_modules/
 *.egg-info/
 examples/output/
 examples/tex/
+.pytest_cache/
+.ruff_cache/
+.venv/
+.venv/
+.vscode/
+uv.lock
+/librimath/
+tmp_tests/
+librimath.zip

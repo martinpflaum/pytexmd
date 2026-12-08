@@ -1,0 +1,14 @@
+{% extends "!page.html" %}
+{% block body %}
+<nav class="pytexmd-hub-nav" aria-label="Library navigation">
+  <div class="pytexmd-hub-inner">
+    <label class="pytexmd-hub-menu" for="__navigation" aria-label="Toggle book navigation"><span class="icon"><svg><use href="#svg-menu"></use></svg></span></label>
+    <a class="pytexmd-hub-home" href="{{ hub_book.url|e }}">{{ hub_book.title|e }}</a>
+    <a class="pytexmd-hub-book" href="{{ pathto(root_doc)|e }}">{{ hub_book.book_title|e }}</a>
+    {% if hub_book.source_url %}<span class="pytexmd-hub-links"><a class="pytexmd-hub-source" href="{{ hub_book.source_url|e }}">{{ hub_book.source_label|e }}</a></span>{% endif %}
+    <button class="pytexmd-hub-theme-toggle" type="button" data-book-theme-toggle aria-label="Change color theme">Theme: <span data-theme-label>Auto</span></button>
+  </div>
+</nav>
+{{ super() }}
+{% endblock %}
+{% block right_sidebar %}{% endblock %}

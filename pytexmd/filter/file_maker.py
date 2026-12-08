@@ -8,7 +8,7 @@ __all__ = ["string_to_tree",
            "string_to_filename",
            ]
 
-from . import preprocessor,enumitem,equations,antibugs,core,splitting, text
+from . import preprocessor,enumitem,equations,antibugs,core,splitting, text, figures, extended, book
 
 from typing import List
 from pathlib import Path
@@ -44,7 +44,8 @@ SECTION_HIERARCHY = {
     "\\subparagraph*": 6,
 }
 
-def string_to_tree(string:str)->core.Document:
+def string_to_tree(string: str, *, latex_numbering: bool = False, mathjax_macros=None,
+                   available_citation_keys=None, external_labels=None, graphics_resolver=None) -> core.Document:
     """
     Converts a string to a document tree structure.
 
@@ -61,21 +62,42 @@ def string_to_tree(string:str)->core.Document:
         print(doc.to_string())
         ```
     """
+    string, literals = extended.protect_literals(string)
     string = antibugs.no_more_bugs_begin(string)
+    original_preamble = string.partition(r"\begin{document}")[0]
+    hevea = re.search(r"\\usepackage(?:\s*\[[^]]*\])?\s*\{(?:\s*[^,{}]+\s*,)*\s*hevea\s*(?:,|\})", original_preamble)
     
-    string  = preprocessor.run_preprocessor(string)
+    string = preprocessor.run_preprocessor(string, mathjax_macros)
+    if graphics_resolver is not None:
+        string = graphics_resolver(string)
+    string = preprocessor.expand_column_types(string)
+    string = extended.linearize_multicols(string)
     all_expands = []
     
     #basic_expands += junkSearcher+replaceSearcher
     #all_expands += [[core.BackMatter()]]  #backmatter and appendix splitter
-    all_expands += core.get_section_like_filters_top_lvl()
+    all_expands += core.get_section_like_filters_top_lvl(handle_backmatter=not latex_numbering)
     theorem_searchers = text.get_theoremSearchers(string)
     para_searcher = text.ParaSearcher([s.theorem_env_name for s in theorem_searchers])
-    all_expands += [theorem_searchers + [para_searcher]]+[[text.Proof]]+ [enumitem.get_all_filters()]
-    all_expands += [equations.get_all_filters()]
-    all_expands += [text.get_all_filters()] 
+    # Parse the outermost construct first, regardless of its category. Separate
+    # passes would extract images/math/lists out of a command's braced argument
+    # before that command can consume it (e.g. a footnote containing a list).
+    content_filters = theorem_searchers + [para_searcher, text.Proof]
+    content_filters += enumitem.get_all_filters() + figures.get_all_filters()
+    content_filters += [text.Emph, text.Textbf, text.Textit, text.EqRef]
+    content_filters += extended.get_all_filters() + equations.get_all_filters(latex_numbering=latex_numbering)
+    if latex_numbering and hevea:
+        content_filters.append(book.HtmlOnlyBoundarySearcher())
+    content_filters.extend((book.LegacyFontGroupSearcher(), book.BookCommandSearcher(), book.ProseSymbolSearcher()))
+    content_filters += [extended.DiagramMathSearcher(literals),
+                        figures.FloatLabelSearcher(), extended.LiteralSearcher(literals)]
+    content_filters.append(extended.OrphanEnvironmentEndSearcher(
+        ["proof", "enumerate", "itemize", "description", *[s.theorem_env_name for s in theorem_searchers]]
+    ))
+    content_filters.append(extended.OrphanItemSearcher())
+    all_expands.append(content_filters)
     all_expands += [[core.OneArgumentJunkSearcher(r"\hspace")]]
-    junk_commands = ["\\sffamily","\\itshape","\\nonumber","\\noindent","\\indent","\\newpage","\\em"]
+    junk_commands = ["\\centering","\\sffamily","\\itshape","\\nonumber","\\noindent","\\indent","\\newpage","\\em", "\\protect"]
     #replace_mentdict = {"\\noindent":""}#"\\prerequisites ":"</p><h1 style=\"font-size:20px\">Prerequisites</h1><p>","\\N ":"\\mathbb{N}","\\id ":"id","\\GL ":"GL","\\Mat ":"\mathfrak{M}"}
     all_expands += [[core.JunkSearcher(elem) for elem in junk_commands]]
 
@@ -83,16 +105,27 @@ def string_to_tree(string:str)->core.Document:
     
     #all_expands = [basic_expands]
     #all_expands.append([section.Label])
-    all_expands.append([text.EqRef, text.Cref, text.Ref, text.Cite])
 
     
     number_within_equation = text.get_number_within_equation(string)
     
     pre_docmuent,document,post_document = text.Document.split_and_create(string,None)
+    document.source_preamble = original_preamble
+    document.literals = literals
+    document.latex_numbering = latex_numbering
+    document.label_registry = core.LabelRegistry()
+    document.external_labels = external_labels or {}
+    document.available_citation_keys = available_citation_keys
     #document.globals.number_within_equation = number_within_equation
     
     for expand_on in all_expands:
         document.expand(expand_on)
+    index = 0
+    while index < len(document.footnotes):
+        for expand_on in all_expands:
+            document.footnotes[index][1].expand(expand_on)
+        index += 1
+    extended.diagnose(document)
     document.expand([core.JunkSearcher("{",save_split=False),core.JunkSearcher("}",save_split=False)])
     document.expand([core.JunkSearcher("\\ ",save_split=False)])
     
@@ -100,8 +133,46 @@ def string_to_tree(string:str)->core.Document:
     #pre_content are just commands
     print("processing finished! now the final file will be created.")
     document._finish_up()
-    
-    
+    if latex_numbering:
+        book.BookCounters(original_preamble, document, theorem_searchers).number_document(document)
+    elements = document.all_childs()
+    for _, definition in document.footnotes:
+        definition.expand([core.JunkSearcher("{", save_split=False), core.JunkSearcher("}", save_split=False)])
+        definition._finish_up()
+        elements.extend(definition.all_childs())
+    # Math is protected from prose filters. Resolve numbered inline references
+    # only after the entire document's labels and counters have been collected.
+    for element in elements:
+        if not isinstance(element, equations.InlineLatex):
+            continue
+        content = "".join(child.to_string() for child in element.children)
+        standalone = re.fullmatch(r"\s*\\(eqref|ref)\s*\{([^{}]+)\}\s*", content)
+        if standalone and core.lookup_label(standalone[2].strip(), element):
+            parent = element.parent
+            index = parent.children.index(element)
+            parent.children[index] = extended.Reference(parent, [standalone[2]], kind=standalone[1])
+            continue
+
+        def inline_reference(match):
+            prefix, kind, key = match.groups()
+            target = core.lookup_label(key.strip(), element)
+            number = core.labels_for(element).names.get(target) if target else None
+            if not number or not re.fullmatch(r"[A-Za-z0-9.()\-]+", number):
+                return match.group(0)
+            if kind == "eqref":
+                number = "(" + number + ")"
+            return prefix + r"\text{" + number + "}"
+
+        content = re.sub(r"(?<!\\)((?:\\\\)*)\\(eqref|ref)\s*\{([^{}]+)\}", inline_reference, content)
+        element.children = [core.RawText(content, element)]
+    for element in document.all_childs():
+        if isinstance(element, core.SectionLike):
+            for token, rendered in literals.items():
+                element.name = element.name.replace(token, rendered)
+            element.name = book.readable_title(element.name)
+            element.nav_heading = latex_numbering and element.command_name in {
+                r"\part*", r"\chapter*", r"\section*",
+            }
     return document
 
 
@@ -195,7 +266,7 @@ def string_to_filename(name):
         filename = "section_" + filename
     return filename[:120].rstrip(" .") or "section"
 
-def split_by_sections(content_string, max_depth=2):
+def split_by_sections(content_string, max_depth=2, *, include_book_headings=False):
     """
     Split document string into hierarchical sections based on MyST comment markers.
     
@@ -217,7 +288,9 @@ def split_by_sections(content_string, max_depth=2):
 
         # Unnumbered sections are never split into their own file; their
         # content stays inside the preceding/parent numbered section.
-        if command.endswith('*'):
+        if command.endswith('*') and not (
+            include_book_headings and command in {r"\part*", r"\chapter*", r"\section*"}
+        ):
             continue
 
         level = SECTION_HIERARCHY.get(command, 999)
@@ -288,13 +361,9 @@ def split_by_sections(content_string, max_depth=2):
     # section so it appears in that section's file rather than being lost.
     for i, section in enumerate(top_level_sections):
         if i + 1 < len(top_level_sections):
-            inter = content_string[section['end_pos']:top_level_sections[i + 1]['start_pos']]
-            if inter.strip():
-                section['content'] += inter
+            section['content'] += content_string[section['end_pos']:top_level_sections[i + 1]['start_pos']]
 
-    epilogue = content_string[top_level_sections[-1]['end_pos']:]
-    if epilogue.strip():
-        top_level_sections[-1]['content'] += epilogue
+    top_level_sections[-1]['content'] += content_string[top_level_sections[-1]['end_pos']:]
 
     # content_chunks used only by verify_content_integrity
     content_chunks = [('preamble', root['content'])] if root['content'] else []
@@ -348,7 +417,31 @@ def _get_inter_and_trailing_content(section):
             parts.append(chunk)
     return '\n\n'.join(parts)
 
-def write_section_files(section, output_folder, max_depth, current_depth=0, output_suffix=".md", append_toc=None):
+_MARKED_HEADING = re.compile(
+    rf"(?P<marker><!-- {core.SEC_DEF_SPLITTER}(?P<command>\\[a-z]+\*?){core.SEC_DEF_SPLITTER}"
+    rf"[^\n]* -->\n<!-- {core.SEC_PREFIX_BEGIN}[^\n]* -->"
+    r"\n+(?:\([^\n]*\)=\n)?)(?P<hashes>#{1,6}) "
+)
+
+
+def _normalize_page_headings(content, base_level, first_level):
+    hierarchy = []
+
+    def normalize(match):
+        rank = SECTION_HIERARCHY[match["command"]]
+        while hierarchy and hierarchy[-1] >= rank:
+            hierarchy.pop()
+        if not hierarchy and rank > base_level:
+            hierarchy.append(base_level)
+        level = min(6, first_level + len(hierarchy))
+        hierarchy.append(rank)
+        return match["marker"] + "#" * level + " "
+
+    return _MARKED_HEADING.sub(normalize, content)
+
+
+def write_section_files(section, output_folder, max_depth, current_depth=0, output_suffix=".md",
+                        append_toc=None, *, root_has_title=False, used_filenames=None):
     """
     Recursively write section and its children to files.
     
@@ -364,12 +457,28 @@ def write_section_files(section, output_folder, max_depth, current_depth=0, outp
         str: Filename of created file (without extension)
     """
     os.makedirs(output_folder, exist_ok=True)
-    
-    filename = string_to_filename(section['name'])
+    is_root = section.get('command') == 'document'
+    if used_filenames is None:
+        used_filenames = {"index", "references", "search", "genindex"}
+    basename = string_to_filename(section['name'])
+    filename = basename
+    if not is_root:
+        suffix = 2
+        while filename.casefold() in used_filenames:
+            filename = f"{basename}_{suffix}"
+            suffix += 1
+        used_filenames.add(filename.casefold())
+    section['filename'] = filename
     filepath = os.path.join(output_folder, filename + output_suffix)
     
-    should_split = current_depth < max_depth and len(section['children']) > 1
+    should_split = current_depth < max_depth and bool(section['children'])
     extra_toc = append_toc or []
+
+    def page_content(content):
+        base_level = section["level"]
+        if is_root and section["children"]:
+            base_level = section["children"][0]["level"]
+        return _normalize_page_headings(content, base_level, 2 if is_root and root_has_title else 1)
 
     with open(filepath, 'w', encoding='utf-8') as f:
         if should_split or extra_toc:
@@ -380,7 +489,7 @@ def write_section_files(section, output_folder, max_depth, current_depth=0, outp
             else:
                 own_content = _get_section_own_content(section)
             if own_content.strip():
-                f.write(own_content.strip() + "\n\n")
+                f.write(page_content(own_content).strip() + "\n\n")
 
             # Toctree navigation must not add implicit section numbers.
             f.write("```{toctree}\n")
@@ -394,7 +503,8 @@ def write_section_files(section, output_folder, max_depth, current_depth=0, outp
                     output_folder,
                     max_depth,
                     current_depth + 1,
-                    output_suffix
+                    output_suffix,
+                    used_filenames=used_filenames,
                 )
                 child_files.append(child_filename)
 
@@ -412,10 +522,10 @@ def write_section_files(section, output_folder, max_depth, current_depth=0, outp
             if section.get('command') != 'document':
                 trailing = _get_inter_and_trailing_content(section)
                 if trailing.strip():
-                    f.write("\n" + trailing.strip() + "\n")
+                    f.write("\n" + page_content(trailing).strip() + "\n")
         else:
             # Leaf section — write full content.
-            f.write(section['content'].strip() + "\n")
+            f.write(page_content(section['content']).strip() + "\n")
     
     print(f"Created: {filepath}")
     return filename
@@ -480,7 +590,8 @@ def verify_content_integrity(original_content, structure):
     
     return is_valid, message, stats
 
-def split_document_to_files(document_md, output_folder, depth=2, output_suffix=".md", verify=True):
+def split_document_to_files(document_md, output_folder, depth=2, output_suffix=".md", verify=True,
+                            *, project_title=None, include_bibliography=True):
     """
     Main function to split document tree into hierarchical MyST files.
     
@@ -505,10 +616,10 @@ def split_document_to_files(document_md, output_folder, depth=2, output_suffix="
         ```
     """
     # Convert document to string
-    content_string = document_md.to_string()
+    content_string = document_md.to_string(include_footnotes=False)
     
     # Parse hierarchical structure
-    root = split_by_sections(content_string, depth)
+    root = split_by_sections(content_string, depth, include_book_headings=document_md.latex_numbering)
     
     # Verify content integrity if requested
     if verify:
@@ -518,25 +629,66 @@ def split_document_to_files(document_md, output_folder, depth=2, output_suffix="
         print(f"  Reconstructed: {stats['reconstructed_length']:,} chars")
         if not is_valid:
             print("\nWarning: Proceeding with file creation despite content mismatch")
+    if depth == 0:
+        root["content"] = content_string
+        root["children"] = []
     
     # Write files
+    if project_title:
+        metadata = document_md.title_metadata
+        title_lines = [f"# {project_title}"]
+        title_lines.extend(
+            book.readable_title(metadata[name]) for name in ("subtitle", "author")
+            if metadata.get(name)
+        )
+        root["content"] = "\n\n".join(title_lines) + "\n\n" + root["content"]
     write_section_files(root, output_folder, depth, 0, output_suffix,
-                        append_toc=["references"])
+                        append_toc=["references"] if include_bibliography else [],
+                        root_has_title=bool(project_title))
+    # Footnote definitions must live in the same file as their references.
+    definitions = document_md.footnote_definitions()
+    def add_notes(section):
+        path = Path(output_folder) / (section['filename'] + output_suffix)
+        content = path.read_text(encoding="utf-8")
+        pending = re.findall(r"\[\^(pytexmd-note-[\w-]+)\]", content)
+        included = set()
+        while pending:
+            name = pending.pop(0)
+            if name in included or name not in definitions:
+                continue
+            included.add(name)
+            content += "\n\n" + definitions[name]
+            pending.extend(re.findall(r"\[\^(pytexmd-note-[\w-]+)\]", definitions[name]))
+        if included:
+            path.write_text(content, encoding="utf-8")
+        if section.get('child_files'):
+            for child in section['children']:
+                add_notes(child)
+    if definitions:
+        add_notes(root)
 
     # Create a dedicated references page so sphinxcontrib.bibtex renders the
     # bibliography list.
-    refs_path = os.path.join(output_folder, "references" + output_suffix)
-    with open(refs_path, 'w', encoding='utf-8') as f:
-        f.write("# References\n\n")
-        f.write("```{bibliography}\n")
-        f.write(":style: unsrt\n")
-        f.write("```\n")
-    print(f"Created: {refs_path}")
+    if include_bibliography:
+        author_year = document_md.bibliography_style in {"apa", "apalike", "newapa", "plainnat"}
+        style = "plain" if author_year else "alpha" if document_md.bibliography_style in {"alpha", "amsalpha"} else "unsrt"
+        root["bibliography_reference_style"] = "author_year" if author_year else "label"
+        refs_path = os.path.join(output_folder, "references" + output_suffix)
+        with open(refs_path, 'w', encoding='utf-8') as f:
+            f.write("# Bibliography\n\n" if author_year else "# References\n\n")
+            f.write("```{bibliography}\n")
+            f.write(f":style: {style}\n")
+            if document_md.bibliography_show_all:
+                f.write(":all:\n")
+            f.write("```\n")
+        print(f"Created: {refs_path}")
 
     print(f"\nDocument split into files in: {output_folder}")
     return root
 
-def process_string(output_folder:str, string:str, depth=2, output_suffix:str=".md", verify=True):
+def process_string(output_folder: str, string: str, depth=2, output_suffix: str = ".md", verify=True,
+                   *, latex_numbering=False, project_title=None, include_bibliography=True,
+                   mathjax_macros=None, available_citation_keys=None, external_labels=None, graphics_resolver=None):
     """
     Processes a LaTeX string and writes the document to hierarchical MyST files.
     
@@ -569,7 +721,9 @@ def process_string(output_folder:str, string:str, depth=2, output_suffix:str=".m
         raise ValueError("string must be a string")
     
     # Convert LaTeX to document tree
-    document = string_to_tree(string)
+    document = string_to_tree(string, latex_numbering=latex_numbering, mathjax_macros=mathjax_macros,
+                              available_citation_keys=available_citation_keys, external_labels=external_labels,
+                              graphics_resolver=graphics_resolver)
     
     # Split document into hierarchical files with verification
     structure = split_document_to_files(
@@ -577,7 +731,9 @@ def process_string(output_folder:str, string:str, depth=2, output_suffix:str=".m
         output_folder, 
         depth=depth, 
         output_suffix=output_suffix,
-        verify=verify
+        verify=verify,
+        project_title=project_title,
+        include_bibliography=include_bibliography,
     )
     
     return structure

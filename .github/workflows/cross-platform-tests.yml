@@ -26,8 +26,7 @@ jobs:
       - name: Check entry points
         run: |
           pytexmd --help
-          pytexmd-html --help
-          pytexmd-editor --help
-          python -c "import app.PytexmdConverter.gui, app.PytexmdEditor.editor"
+          pytexmd-hub --help
+          pytexmd-hub-build --help
       - name: Build distributions
         run: python -m build

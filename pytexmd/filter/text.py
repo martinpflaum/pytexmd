@@ -56,7 +56,7 @@ for key in list(THEOREM_TYPES.keys()):
     THEOREM_TYPES[key + "s"] = THEOREM_TYPES[key]
 
 
-def _render_admonition(title: str, css_class: str, body: str, fence: str) -> str:
+def _render_admonition(title: str, css_class: str, body: str, fence: str, targets=()) -> str:
     """Render a non-collapsible MyST custom admonition."""
     body = body.lstrip("\n")
     name_option = ""
@@ -66,10 +66,24 @@ def _render_admonition(title: str, css_class: str, body: str, fence: str) -> str
     options = f":class: pytexmd-admonition {css_class}\n"
     if name_option:
         options += name_option + "\n"
+    anchors = "".join(f"({target})=\n" for target in targets)
     return (
-        f"\n{fence}{{admonition}} {title}\n"
-        f"{options}\n{body.rstrip()}\n{fence}\n"
+        f"\n{anchors}{fence}{{admonition}} {title}\n"
+        f"{options}\n{body.rstrip() or '<!-- -->'}\n{fence}\n"
     )
+
+
+def _render_emphasis(children, marker):
+    content = "".join(child.to_string() for child in children)
+    stripped = content.strip()
+    if not stripped:
+        return content
+    before = content[:len(content) - len(content.lstrip())]
+    after = content[len(content.rstrip()):]
+    if stripped[-1] in ":;,.!?":
+        tag = "strong" if marker == "**" else "em"
+        return before + f"<{tag}>" + stripped + f"</{tag}>" + after
+    return before + marker + stripped + marker + after
 
 
 class ProofLabel(Element):
@@ -89,6 +103,7 @@ class ProofLabel(Element):
         super().__init__(modifiable_content, parent)
 
         self.label_ref = label_ref.strip()
+        self.target = label_call(self.label_ref, LabelType.SECTION_LIKE, owner=parent)
 
     @staticmethod
     def position(string: str) -> int:
@@ -101,7 +116,7 @@ class ProofLabel(Element):
         return pre,ProofLabel("",parent,label_ref),post
 
     def to_string(self) -> str:
-        return "\n:name: " + self.label_ref + "\n"
+        return "\n:name: " + self.target + "\n"
 
 class Cref(Element):
     """Element for LaTeX \\cref and \\Cref references (cleveref package)."""
@@ -132,7 +147,7 @@ class Cref(Element):
         return pre, Cref("", parent, label_ref), post
 
     def to_string(self) -> str:
-        return ref_call(self.label_ref)
+        return ref_call(self.label_ref, owner=self)
 
 
 class Ref(Element):
@@ -159,7 +174,7 @@ class Ref(Element):
         return pre,Ref("",parent,label_ref),post
 
     def to_string(self) -> str:
-        return ref_call(self.label_ref)
+        return ref_call(self.label_ref, owner=self)
 
 class EqRef(Element):
     """Element for LaTeX \\eqref reference.
@@ -181,7 +196,8 @@ class EqRef(Element):
     def split_and_create(input: str, parent: Element) -> Tuple[str, 'Ref', str]:
         pre,post = split_on_next(input,"\\eqref")
         label_ref,post = split_on_first_brace(post)
-        return pre,Ref("",parent,label_ref),post#TODO maybewrong
+        from .extended import Reference
+        return pre, Reference(parent, [label_ref], kind="eqref"), post
 
     def to_string(self) -> str:
         return "[](#"+self.label_ref+")"
@@ -277,11 +293,7 @@ class Textbf(Element):
         return pre,Textbf(name,parent),post
 
     def to_string(self) -> str:
-        out = "**"
-        for child in self.children:
-            out += child.to_string()
-        out += "**"
-        return out
+        return _render_emphasis(self.children, "**")
 
 class Cite(Element):
     """Element for LaTeX \\cite command.
@@ -346,11 +358,7 @@ class Emph(Element):
         return pre,Emph(name,parent),post
 
     def to_string(self) -> str:
-        out = "*"
-        for child in self.children:
-            out += child.to_string()
-        out += "*"
-        return out
+        return _render_emphasis(self.children, "*")
     
 
 class Textit(Element):
@@ -375,11 +383,7 @@ class Textit(Element):
         return pre,Emph(name,parent),post
 
     def to_string(self) -> str:
-        out = "*"
-        for child in self.children:
-            out += child.to_string()
-        out += "*"
-        return out
+        return _render_emphasis(self.children, "*")
     
     
 class ParaElement(Element):
@@ -395,6 +399,8 @@ class ParaElement(Element):
     def __init__(self, parent: Element):
         super().__init__("", parent)
         self.admonition_class = "paragraph"
+        self.number = ""
+        self.body_labels = []
 
     def to_string(self) -> str:
         """Convert to a MyST custom paragraph admonition.
@@ -410,7 +416,8 @@ class ParaElement(Element):
         for child in self.children:
             out += child.to_string()
         _, _, body = out.rstrip().partition("\n")
-        return _render_admonition("Paragraph", self.admonition_class, body, colons)
+        title = f"Paragraph {self.number}" if self.number else "Paragraph"
+        return _render_admonition(title, self.admonition_class, body, colons, self.body_labels)
 
     def _after_finish_up(self) -> None:
         own_count = max(3, self._max_child_colon_count + 1)
@@ -492,6 +499,9 @@ class TheoremElement(Element):
     def __init__(self, parent: Element, display_name: str, theorem_env_name: str, enum_parent_class):
         super().__init__("",parent)
         self.display_name = display_name
+        self.counter = None
+        self.number = ""
+        self.body_labels = []
         type_name = display_name.lower().replace(" ", "_")
         self.admonition_class = re.sub(r"[^a-z0-9_-]+", "-", type_name).strip("-")
         
@@ -506,8 +516,8 @@ class TheoremElement(Element):
         for child in self.children:
             out += child.to_string()
         title, _, content = out.rstrip().partition("\n")
-        full_title = self.display_name + (" " + title.strip() if title.strip() else "")
-        return _render_admonition(full_title, self.admonition_class, content, colons)
+        full_title = " ".join(part for part in (self.display_name, self.number, title.strip()) if part)
+        return _render_admonition(full_title, self.admonition_class, content, colons, self.body_labels)
 
     def _after_finish_up(self) -> None:
         own_count = max(3, self._max_child_colon_count + 1)
@@ -527,6 +537,7 @@ class TheoremSearcher(Searcher):
         self.display_name = display_name
         self.theorem_env_name = theorem_env_name
         self.enum_parent_class = enum_parent_class
+        self.counter = theorem_env_name
     
     def position(self, input: str) -> int:
         return position_of(input,"\\begin{" + self.theorem_env_name + "}")
@@ -535,10 +546,8 @@ class TheoremSearcher(Searcher):
         pre,content,post = begin_end_split(input,"\\begin{"+self.theorem_env_name+"}","\\end{"+self.theorem_env_name+"}")
         #strip only " "
         content = content.strip()
-        if content == "":
-            return pre,Undefined("",parent),post
-        
         out = TheoremElement(parent,self.display_name,self.theorem_env_name,self.enum_parent_class)
+        out.counter = self.counter
         out.children = []
         if content.startswith("["):
             # Extract title from the content
@@ -574,44 +583,85 @@ def get_theoremSearchers(input: str) -> list:
         >>> isinstance(result, list)
         True
     """
-    need_fix = []
-    pending_envs = []
-    shared_parent_fixer = {"section":"document","subsection":"section"}
-    while True:
-        pre,post = split_on_next(input,"\\newtheorem")
-        if input == pre:
-            break
-        post = post.lstrip()
-        if post.startswith("*"):
+    from .extended import argument, optional
+    from .tables import split_top_level
+
+    used_environments = set(re.findall(r"\\begin\{([A-Za-z]+\*?)\}", input))
+    declarations = {}
+    pattern = re.compile(r"\\(newtheorem|declaretheorem)(?![A-Za-z@])")
+    for match in pattern.finditer(input):
+        post = input[match.end():].lstrip()
+        if match[1] == "declaretheorem":
+            try:
+                options, post = optional(post)
+                if not post.lstrip().startswith("{"):
+                    continue
+                names, post = argument(post)
+                extra, post = optional(post)
+            except ValueError:
+                continue
+            display = shared = within = ""
+            starred = False
+            for option in split_top_level(options + "," + extra, ","):
+                key, _, value = option.partition("=")
+                key, value = key.strip(), value.strip()
+                if value.startswith("{"):
+                    try:
+                        value, remainder = argument(value)
+                        if remainder.strip():
+                            continue
+                    except ValueError:
+                        continue
+                if key in ("name", "title", "heading"):
+                    display = value
+                elif key in ("numberwithin", "within", "parent"):
+                    within, shared = value, ""
+                elif key in ("numberlike", "sibling", "sharenumber"):
+                    shared, within = value, ""
+                elif key in ("unnumbered", "starred") or (key == "numbered" and value == "no"):
+                    starred = True
+                elif key == "numbered" and value in ("", "yes"):
+                    starred = False
+            for name in names.split(","):
+                name = name.strip()
+                if name:
+                    declarations[name] = (display or name.capitalize(), shared, within, starred)
+            continue
+        starred = post.startswith("*")
+        if starred:
             post = post[1:].lstrip()
-        theorem_env_name,post = split_on_first_brace(post)
-        display_name = ""
-        if first_char_brace(post):
-            enum_parent_class = ""
-            display_name,post = split_on_first_brace(post)
-            if first_char_brace(post,"["):
-                enum_parent_class,post = split_on_first_brace(post,"[","]")
-            else:
-                enum_parent_class = None
-            shared_parent_fixer[theorem_env_name] = enum_parent_class
-            pending_envs.append((theorem_env_name,enum_parent_class,display_name))
-        else:
-            if first_char_brace(post,"["):
-                shared_parent,post = split_on_first_brace(post,"[","]")
-                display_name,post = split_on_first_brace(post)
-                need_fix.append((theorem_env_name,shared_parent,display_name))
-            else:
-                print("theoremenv error in ",theorem_env_name)
-        input = post
-        
-    for theorem_env_name,shared_parent,display_name in need_fix:
-        pending_envs.append((theorem_env_name,shared_parent_fixer[shared_parent],display_name))
-    
-    out = []
-    for elem in pending_envs:
-        print(elem)
-        out.append(TheoremSearcher(*elem))
-    return out
+        if not post.startswith("{"):
+            continue
+        try:
+            name, post = argument(post)
+            shared, post = optional(post)
+            if not post.lstrip().startswith("{"):
+                continue
+            display, post = argument(post)
+            within, post = optional(post)
+        except ValueError:
+            continue
+        declarations[name] = (display, shared, within, starred)
+
+    searchers = []
+    for name, (display, shared, within, starred) in declarations.items():
+        searcher = TheoremSearcher(name, within or None, display)
+        counter = shared or name
+        seen = {name}
+        while counter in declarations and counter not in seen and declarations[counter][1]:
+            seen.add(counter)
+            counter = declarations[counter][1]
+        searcher.counter = None if starred else counter
+        searchers.append(searcher)
+    names = {**THEOREM_TYPES, "exercise": "Exercise", "thm": "Theorem"}
+    for name in sorted(used_environments - declarations.keys() - {"proof"}):
+        display = names.get(name.rstrip("*"))
+        if display:
+            searcher = TheoremSearcher(name, None, display)
+            # An undeclared or starred environment has no verified counter.
+            searcher.counter = None
+            searchers.append(searcher)
+    return searchers
 
 def get_number_within_equation(input: str) -> str:
     """Extract equation numbering context from LaTeX string.

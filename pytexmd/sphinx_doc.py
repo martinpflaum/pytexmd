@@ -2,6 +2,8 @@
 
 import ast
 import os
+import re
+import shutil
 import time
 from pathlib import Path
 from pprint import pformat
@@ -10,17 +12,7 @@ from typing import Optional
 from sphinx.cmd.build import main as sphinx_build
 from sphinx.cmd.quickstart import main as sphinx_quickstart
 
-
-DEFAULT_MATHJAX_MACROS = {
-    "ltortoise": r"\unicode{x3014}",
-    "rtortoise": r"\unicode{x3015}",
-    "ltsbrak": [r"\mathopen{\ltortoise\mspace{1mu}}", 0],
-    "rtsbrak": [r"\mathopen{\mspace{1mu}\rtortoise}", 0],
-    "mathbbm": [r"\mathbb{#1}", 1],
-    "widebar": [r"\overline{#1}", 1],
-    "C": r"\mathbb{C}",
-    "H": r"\mathbb{H}",
-}
+from .config import DEFAULT_MATHJAX_MACROS
 _MATHJAX_TAGS_MARKER = "# PyTeXmd manual equation tags"
 
 
@@ -62,6 +54,38 @@ def load_config_template() -> str:
         return file.read()
 
 
+def standalone_tikz_preamble(source: str) -> tuple[str, str]:
+    """Transfer a small, known-safe subset of standalone settings."""
+    from .filter.extended import argument, protect_literals
+
+    source, _ = protect_literals(source, render=False)
+    preamble = re.sub(r"(?m)(?<!\\)%[^\n]*", "", source.partition(r"\begin{document}")[0])
+    cls = re.search(r"\\documentclass\s*(?:\[([^\]]*)\]\s*)?\{standalone\}", preamble)
+    if not cls:
+        return "", ""
+    sizes = re.findall(r"(?:^|,)\s*(10pt|11pt|12pt)\s*(?=,|$)", cls.group(1) or "")
+    size = sizes[0] if len(sizes) == 1 else "10pt" if not sizes else ""
+    result = []
+    allowed = {"helvet": {"", "scaled"}, "fontenc": {"T1"},
+               "sansmath": {"", "eulergreek"}, "tikz-3dplot": {""}}
+    for match in re.finditer(r"\\usepackage\s*(?:\[([^\]]*)\]\s*)?\{([^{}]*)\}", preamble):
+        options = (match.group(1) or "").strip()
+        for package in (name.strip() for name in match.group(2).split(",")):
+            if package in allowed and options in allowed[package]:
+                result.append(r"\usepackage" + ("[" + options + "]" if options else "") + "{" + package + "}")
+    for match in re.finditer(r"\\definecolor(?![A-Za-z])", preamble):
+        try:
+            name, rest = argument(preamble[match.end():])
+            model, rest = argument(rest)
+            value, rest = argument(rest)
+        except ValueError:
+            continue
+        result.append(r"\definecolor{" + name + "}{" + model + "}{" + value + "}")
+    if re.search(r"\\renewcommand\s*\{?\\familydefault\}?\s*\{\s*\\sfdefault\s*\}", preamble):
+        result.append(r"\renewcommand\familydefault{\sfdefault}")
+    return size, "\n".join(result)
+
+
 def create_config_file(
     output_dir: str,
     project_name: str,
@@ -69,6 +93,10 @@ def create_config_file(
     version: str,
     bib_filenames: list = None,
     mathjax_macros: dict = None,
+    bibtex_reference_style: str = "label",
+    tikz_source_preamble: str = "",
+    tikz_source_size: str = "",
+    tikz_additional_files: list = None,
 ) -> None:
     """Create the Sphinx ``conf.py`` in the source directory."""
     try:
@@ -81,6 +109,10 @@ def create_config_file(
             .replace("XXPROJECTXX", repr(project_name))
             .replace("XXAUTHORSXX", repr(author))
             .replace("XXRELEASEXX", repr(version))
+            .replace("XXBIBTEXREFERENCESTYLEXX", repr(bibtex_reference_style))
+            .replace("XXTIKZSOURCEPREAMBLEXX", repr(tikz_source_preamble))
+            .replace("XXTIKZSOURCESIZEXX", repr(tikz_source_size))
+            .replace("XXTIKZADDITIONALFILESXX", repr(tikz_additional_files or []))
             .replace(
                 "XXMATHJAXMACROSXX",
                 pformat(
@@ -92,7 +124,7 @@ def create_config_file(
             )
         )
 
-        bib_list = bib_filenames if bib_filenames else ["references.bib"]
+        bib_list = bib_filenames if bib_filenames is not None else ["references.bib"]
         config_content = config_content.replace(
             "bibtex_bibfiles = ['references.bib']",
             f"bibtex_bibfiles = {bib_list!r}",
@@ -100,6 +132,13 @@ def create_config_file(
 
         with open(config_path, "w", encoding="utf-8") as file:
             file.write(config_content)
+        static_dir = source_dir / "_static"
+        static_dir.mkdir(exist_ok=True)
+        templates = Path(__file__).parent / "templates"
+        for asset in (templates / "pytexmd.css", templates / "pytexmd-theme.js",
+                      *templates.glob("pytexmd-lists.*"),
+                      *templates.glob("christmas-*")):
+            shutil.copyfile(asset, static_dir / asset.name)
 
         print(f"Configuration file created at {config_path}")
     except Exception as exc:

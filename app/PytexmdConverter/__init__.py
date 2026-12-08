@@ -1,1 +1,0 @@
-"""PyTeXmd converter application."""

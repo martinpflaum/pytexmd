@@ -1,5 +1,4 @@
 project = XXPROJECTXX
-copyright = '2025, ' + XXAUTHORSXX
 author = XXAUTHORSXX
 release = XXRELEASEXX
 
@@ -48,6 +47,7 @@ exclude_patterns = []
 
 bibtex_bibfiles = ['references.bib']
 bibtex_default_style = 'unsrt'
+bibtex_reference_style = XXBIBTEXREFERENCESTYLEXX
 
 tikz_latex_preamble = r"""
 \pgfplotsset{compat=1.18}
@@ -66,10 +66,17 @@ tikz_latex_preamble = r"""
 % --- tikz / diagrams ---
 \usepackage{tikz-cd}
 \usepackage{xcolor}
+% Editorial annotations in older LaTeX picture environments are not part of the drawing.
+\providecommand{\lixo}[1]{}
+\providecommand{\grpT}{\mathbb{T}}
 """
+tikz_latex_preamble += "\n" + XXTIKZSOURCEPREAMBLEXX + "\n"
+pytexmd_tikz_class_size = XXTIKZSOURCESIZEXX
 
 
 tikz_tikzlibraries = "arrows, arrows.meta, calc, positioning, matrix, fit, quotes, shapes, decorations.pathmorphing, decorations.markings"
+# The extension copies these files into its isolated TeX working directory.
+tikz_additional_files = XXTIKZADDITIONALFILESXX
 # Select a converter supported by sphinxcontrib-tikz. The extension still
 # requires a TeX engine (normally pdflatex) to compile the generated source.
 if _pytexmd_shutil.which('pdf2svg'):
@@ -87,8 +94,10 @@ else:
 tikz_resolution = 400   # default is 150; use 300–600 for sharp output
 
 mathjax3_config = {
+    "loader": {"load": ["[tex]/physics", "[tex]/mathtools", "[tex]/unicode"]},
     "tex": {
         "macros": XXMATHJAXMACROSXX,
+        "packages": {"[+]": ["physics", "mathtools", "unicode"]},
         "tags": "ams"
     }
 }
@@ -100,7 +109,6 @@ myst_enable_extensions = [
     "colon_fence",
     "deflist",
     "dollarmath",
-    "fieldlist",
     "html_admonition",
     "html_image",
     "replacements",
@@ -121,7 +129,11 @@ math_numfig = False
 #numfig_secnum_depth = 2            # use # and ## levels (e.g. 1.2.3)
 
 html_theme = 'furo'
+html_title = project
+html_show_copyright = False
 html_static_path = ['_static']
+html_css_files = ['pytexmd.css']
+html_js_files = ['pytexmd-theme.js', ('pytexmd-lists.js', {'defer': 'defer'})]
 
 # sphinxcontrib-tikz always emits its closing </div>, even when rendering
 # failed before the matching opening element was written. That malformed HTML
@@ -144,6 +156,23 @@ def _pytexmd_which(program):
 
 _pytexmd_tikz.which = _pytexmd_which
 
+if not hasattr(_pytexmd_tikz, "_pytexmd_original_cleanup_tikzcode"):
+    _pytexmd_tikz._pytexmd_original_cleanup_tikzcode = _pytexmd_tikz.cleanup_tikzcode
+
+
+def _pytexmd_cleanup_tikzcode(translator, node):
+    source = node.get("tikz", "")
+    cleaned = _pytexmd_tikz._pytexmd_original_cleanup_tikzcode(translator, node)
+    if r"\begin{forest}" in source and r"\begin{tikz" not in source:
+        # Forest creates its own tikzpicture; nesting it can recurse in PGF.
+        prefix, suffix = "\\begin{tikzpicture}\n", "\n\\end{tikzpicture}"
+        if cleaned.startswith(prefix) and cleaned.endswith(suffix):
+            cleaned = cleaned[len(prefix):-len(suffix)]
+    return cleaned
+
+
+_pytexmd_tikz.cleanup_tikzcode = _pytexmd_cleanup_tikzcode
+
 if not hasattr(_pytexmd_tikz, "_pytexmd_original_html_visit_tikz"):
     _pytexmd_tikz._pytexmd_original_html_visit_tikz = _pytexmd_tikz.html_visit_tikz
     _pytexmd_tikz._pytexmd_original_html_depart_tikz = _pytexmd_tikz.html_depart_tikz
@@ -154,9 +183,32 @@ _pytexmd_tikz_html_depart = _pytexmd_tikz._pytexmd_original_html_depart_tikz
 
 def _pytexmd_html_visit_tikz(translator, node):
     body_start = len(translator.body)
-    latex_engine = translator.builder.config.latex_engine
-    if _pytexmd_shutil.which(latex_engine):
-        _pytexmd_tikz_html_visit(translator, node)
+    config = translator.builder.config
+    if _pytexmd_shutil.which(config.latex_engine):
+        preamble = config.tikz_latex_preamble
+        original_tikz = node.get("tikz", "")
+        original_head = _pytexmd_tikz.DOC_HEAD
+        if r"\xymatrix" in node.get("tikz", ""):
+            config.tikz_latex_preamble += "\n" + r"\usepackage[all]{xy}"
+        if r"\begin{forest}" in node.get("tikz", "") or r"\forestset" in node.get("tikz", ""):
+            config.tikz_latex_preamble += "\n" + r"\usepackage{forest}"
+        try:
+            # The extension hashes only the drawing, not TeX setup or DPI.
+            import hashlib
+            size = config.pytexmd_tikz_class_size
+            if size in ("10pt", "11pt", "12pt"):
+                _pytexmd_tikz.DOC_HEAD = original_head.replace("[12pt,tikz]", "[" + size + ",tikz]")
+            settings = (size, config.tikz_latex_preamble, translator.builder._tikz_preamble,
+                        config.tikz_tikzlibraries, node.get("libs", ""), config.latex_engine,
+                        config.tikz_resolution, config.tikz_proc_suite, config.tikz_transparent,
+                        config.tikz_additional_files)
+            digest = hashlib.sha256(repr(settings).encode("utf-8")).hexdigest()
+            node["tikz"] = original_tikz + "\n\\relax% pytexmd-" + digest
+            _pytexmd_tikz_html_visit(translator, node)
+        finally:
+            node["tikz"] = original_tikz
+            _pytexmd_tikz.DOC_HEAD = original_head
+            config.tikz_latex_preamble = preamble
     rendered = translator.body[body_start:]
     opened = any(
         fragment.lstrip().startswith("<div")
@@ -165,6 +217,20 @@ def _pytexmd_html_visit_tikz(translator, node):
     if any('src="None"' in fragment for fragment in rendered):
         del translator.body[body_start:]
         opened = False
+    elif config.tikz_proc_suite != 'pdf2svg' and config.tikz_resolution:
+        # PNG pixel dimensions reflect the rasterization DPI, not CSS pixels.
+        # Display raster diagrams 1.2x larger without changing their 400-DPI assets.
+        density = config.tikz_resolution / 115.2
+        for index in range(body_start, len(translator.body)):
+            fragment = translator.body[index]
+            if '<img ' in fragment and ' src="' in fragment:
+                import re
+                translator.body[index] = re.sub(
+                    r'src="([^"]+)"',
+                    lambda match: match.group(0) + ' srcset="' + match.group(1)
+                    + ' ' + str(density) + 'x"',
+                    fragment, count=1,
+                )
     if not opened:
         # Keep the document useful when TeX or the configured converter is
         # unavailable. The original extension otherwise emits no content and
@@ -188,3 +254,19 @@ def _pytexmd_html_depart_tikz(translator, node):
 
 _pytexmd_tikz.html_visit_tikz = _pytexmd_html_visit_tikz
 _pytexmd_tikz.html_depart_tikz = _pytexmd_html_depart_tikz
+
+
+def _pytexmd_unique_wrapper_ids(app, doctree, docname):
+    # Furo copies the math/table node's IDs to its layout container. Keep the
+    # original anchors on the inner node instead of emitting each ID twice.
+    from docutils import nodes
+
+    for wrapper in doctree.findall(nodes.container):
+        if wrapper.children and {"math-wrapper", "table-wrapper"}.intersection(wrapper["classes"]):
+            inner_ids = wrapper.children[0].get("ids", [])
+            wrapper["ids"] = [anchor for anchor in wrapper["ids"] if anchor not in inner_ids]
+
+
+def setup(app):
+    app.add_config_value("pytexmd_tikz_class_size", "", "html")
+    app.connect("doctree-resolved", _pytexmd_unique_wrapper_ids)

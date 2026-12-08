@@ -10,6 +10,10 @@ __all__ = [
     "no_more_bugs_begin",
     "no_more_bugs_end"
 ]
+from bisect import bisect_left
+from collections import defaultdict
+import re
+
 from . import splitting
 def raw_remove_comments(input: str) -> str:
     """
@@ -25,25 +29,7 @@ def raw_remove_comments(input: str) -> str:
         >>> raw_remove_comments("Hello % comment\\nWorld")
         'Hello \\nWorld'
     """
-    comment = False
-    out = ""
-    empty = True 
-    for elem in input:
-        if comment == False:
-            if elem == "%":
-                comment = True
-                empty = False
-            else:
-                out += elem
-        else:
-            if elem == "%":
-                if empty == False:
-                    comment = False
-            else:
-                empty = False
-        if elem == "\n":
-            comment = False
-    return out
+    return re.sub(r"(?<!\\)((?:\\\\)*)%[^\n]*", r"\1", input)
 
 def no_more_html_bugs(input: str) -> str:
     """
@@ -170,25 +156,25 @@ def ref_strip(string:str)->str:
     return out
 
 def label_renamer(string: str) -> str:
-    label_counter = {}
-    string = label_strip(string)
-    string = ref_strip(string)
+    pattern = re.compile(r"\\(label|ref)\{([^{}]*)\}")
+    positions = defaultdict(list)
+    for match in pattern.finditer(string):
+        if match[1] == "label":
+            positions[match[2].strip()].append(match.start())
 
-    out = ""
-    while splitting.position_of(string, "\\label{") != -1:
-        pre,middle,post = splitting.begin_end_split(string,"\\label{","}")
-        if not middle in label_counter.keys():
-            label_counter[middle] = 0
-        else:
-            label_counter[middle] += 1
-        out += pre
-        out = out.replace("\\label{"+middle+"}","\\label{"+middle+"_duplicate_"+str(label_counter[middle])+"}") 
-        out = out.replace("\\ref{"+middle+"}","\\ref{"+middle+"_duplicate_"+str(label_counter[middle])+"}") 
-        out += "\\label{"+middle+"}"
-        string = post
-    out += string
-    
-    return out
+    def rename(match):
+        command, key = match[1], match[2].strip()
+        definitions = positions.get(key, ())
+        if len(definitions) > 1:
+            # References before the next duplicate retain the earlier target.
+            index = bisect_left(definitions, match.start())
+            if command == "ref" and index:
+                index -= 1
+            if index < len(definitions) - 1:
+                key += f"_duplicate_{index + 1}"
+        return f"\\{command}{{{key}}}"
+
+    return pattern.sub(rename, string)
 
 def no_more_bugs_begin(input: str) -> str:
     """

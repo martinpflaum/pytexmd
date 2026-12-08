@@ -6,10 +6,55 @@ This module provides the main entry point for converting LaTeX files to Markdown
 __all__ = ["process_file"]
 
 import os
+import json
+from pathlib import Path
+from pybtex.database.input.bibtex import Parser as BibtexParser, UndefinedMacro
+from pybtex.exceptions import PybtexError
 from .filter import process_string
 from .file_loader import load_tex_file, convert_bbl_to_bib
 from .sphinx_doc import create_sphinx_documentation, make_html, create_config_file
 from .filter.splitting import split_rename
+
+
+def _update_generated_pages(output_folder, sections, include_bibliography):
+    """Remove obsolete converter pages without removing hand-written sources."""
+    output = Path(output_folder).resolve()
+    source = output / "source"
+    manifest = output / ".pytexmd-generated.json"
+    try:
+        previous = json.loads(manifest.read_text(encoding="utf-8"))
+        if not isinstance(previous, list) or not all(isinstance(name, str) for name in previous):
+            raise ValueError("Invalid generated-page manifest")
+    except (OSError, ValueError):
+        # Older outputs have no manifest. Our section markers identify pages
+        # authored by the converter, including names changed by macro fixes.
+        previous = [page.name for page in source.glob("*.md")
+                    if "<!-- XXSEC_DEF_SPLITTERXX" in page.read_text(encoding="utf-8")]
+    current = set()
+
+    def collect(section):
+        if "filename" in section:
+            current.add(section["filename"] + ".md")
+        for child in section.get("children", []):
+            collect(child)
+
+    collect(sections)
+    if include_bibliography:
+        current.add("references.md")
+    for name in set(previous) - current:
+        if not isinstance(name, str) or Path(name).name != name or not name.endswith(".md"):
+            continue
+        for directory, filename in (
+            (source, name),
+            (output / "build/html", Path(name).stem + ".html"),
+            (output / "build/html/_sources", name + ".txt"),
+        ):
+            target = directory / filename
+            if target.resolve().parent == directory.resolve() and target.is_file():
+                target.unlink()
+    temporary = manifest.with_suffix(".tmp")
+    temporary.write_text(json.dumps(sorted(current), indent=2), encoding="utf-8")
+    temporary.replace(manifest)
 
 def process_file(
     input_file: str,
@@ -20,6 +65,12 @@ def process_file(
     author: str = "Author",
     version: str = "1.0",
     mathjax_macros: dict = None,
+    *,
+    latex_numbering: bool = False,
+    external_label_file=None,
+    external_url_template=None,
+    allow_pdf_tex_compile: bool = False,
+    latex_search_paths=(),
 ) -> None:
     """Process a LaTeX file and generate documentation.
 
@@ -31,6 +82,9 @@ def process_file(
         depth (int, optional): Depth for processing sections. Defaults to 3.
         output_suffix (str, optional): Suffix for output files. Defaults to ".md".
         mathjax_macros (dict, optional): MathJax macro definitions for conf.py.
+        allow_pdf_tex_compile (bool): Compile PDF+LaTeX overlays with TeX. Only
+            enable for trusted projects; TeX is not sandboxed. Defaults to False.
+        latex_search_paths: Ordered fallback directories for includes and named bibliographies.
 
     Returns:
         None
@@ -38,10 +92,18 @@ def process_file(
     Example:
         process_file("main.tex", "docs")
     """
-    latex_content = load_tex_file(input_file)
+    latex_content = load_tex_file(input_file, exclude_directories=(output_folder,), search_paths=latex_search_paths)
     file_string = latex_content.content
+    from .external_refs import load_external_labels
+    external_labels = load_external_labels(file_string, input_file, external_label_file, external_url_template)
     create_sphinx_documentation(output_folder,project_name,author,version)
     source_folder = os.path.join(output_folder, "source")
+    from .filter.assets import copy_graphics, copy_tikz_graphics, render_pdf_tex
+    file_string = render_pdf_tex(file_string, input_file, source_folder,
+                                 allow_pdf_tex_compile=allow_pdf_tex_compile)
+    file_string = copy_graphics(file_string, input_file, source_folder, latex_content.image_files)
+    tikz_additional_files = copy_tikz_graphics(
+        file_string, input_file, source_folder, latex_content.image_files)
 
     # Copy every .bib file found in the project directly to the Sphinx
     # source folder. For .bbl files (compiled bibliography output), convert
@@ -73,9 +135,51 @@ def process_file(
             except OSError as exc:
                 print(f"Warning: could not copy {abs_path}: {exc}")
 
-    process_string(source_folder, file_string, depth, output_suffix)
+    citation_keys = set()
+    usable_bib_names = []
+    for name in copied_bib_names:
+        path = os.path.join(source_folder, name)
+
+        class RecoveringBibtexParser(BibtexParser):
+            def handle_error(self, error):
+                if isinstance(error, UndefinedMacro):
+                    print(f"Warning: {path}: {error}; undefined string value omitted")
+                    self.recovered = True
+                else:
+                    super().handle_error(error)
+
+        parser = RecoveringBibtexParser(encoding="utf-8")
+        parser.recovered = False
+        try:
+            bibliography = parser.parse_file(path)
+            if parser.recovered:
+                bibliography.to_file(path, bib_format="bibtex", encoding="utf-8")
+        except (PybtexError, OSError, UnicodeError) as exc:
+            print(f"Warning: could not parse bibliography {path}: {exc}; skipping file")
+            continue
+        citation_keys.update(bibliography.entries)
+        usable_bib_names.append(name)
+    copied_bib_names = usable_bib_names
+    sections = process_string(
+        source_folder, file_string, depth, output_suffix,
+        latex_numbering=latex_numbering, project_title=project_name,
+        include_bibliography=bool(copied_bib_names),
+        mathjax_macros=mathjax_macros,
+        available_citation_keys=citation_keys,
+        graphics_resolver=lambda content: copy_graphics(
+            content, input_file, source_folder, latex_content.image_files),
+        external_labels=external_labels,
+    )
+    if output_suffix == ".md":
+        _update_generated_pages(output_folder, sections, bool(copied_bib_names))
     # Re-write conf.py with discovered bibliography files and user macros.
+    from .sphinx_doc import standalone_tikz_preamble
+    tikz_size, tikz_preamble = standalone_tikz_preamble(file_string)
     create_config_file(output_folder, project_name, author, version,
-                       bib_filenames=copied_bib_names,
-                       mathjax_macros=mathjax_macros)
+                        bib_filenames=copied_bib_names,
+                        mathjax_macros=mathjax_macros,
+                        tikz_source_preamble=tikz_preamble,
+                        tikz_source_size=tikz_size,
+                        tikz_additional_files=tikz_additional_files,
+                        bibtex_reference_style=sections.get("bibliography_reference_style", "label"))
     #make_html(output_folder)

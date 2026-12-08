@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="XXTAGLINEXX">
+  <meta name="color-scheme" content="light dark">
+  <title>XXTITLEXX</title>
+  <script>
+    try {
+      const theme = localStorage.getItem("theme") || "auto";
+      const now = new Date();
+      document.documentElement.dataset.theme =
+        theme === "christmas" && (now.getMonth() !== 11 || now.getDate() > 26) ? "auto" : theme;
+    }
+    catch (error) { document.documentElement.dataset.theme = "auto"; }
+  </script>
+  <link rel="stylesheet" href="_static/hub.css">
+  <script src="_static/hub.js" defer></script>
+</head>
+<body>
+  <header class="top-nav">
+    <div class="top-nav-inner">
+      <a class="wordmark" href="index.html">XXLOGOXXXXTITLEXX</a>
+      <nav class="top-nav-links" aria-label="Main navigation">
+        XXNAVSOURCEXX
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Change color theme">
+          Theme: <span data-theme-label>Auto</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" aria-labelledby="library-title">
+      <div class="hero-mark" aria-hidden="true">XXHEROMARKXX</div>
+      <div class="hero-copy">
+        <p class="hero-eyebrow">XXHEROEYEBROWXX</p>
+        <h1 id="library-title">XXTITLEXX</h1>
+        <p class="hero-subtitle">XXTAGLINEXX</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="#books">XXBROWSELABELXX</a>
+          XXSOURCEACTIONXX
+        </div>
+      </div>
+    </section>
+
+    <section class="collection" id="books" aria-labelledby="collection-title">
+      <header class="section-header">
+        <p class="section-kicker">XXCOLLECTIONKICKERXX</p>
+        <h2 id="collection-title">XXCOLLECTIONTITLEXX</h2>
+        <p>XXCOLLECTIONDESCRIPTIONXX</p>
+      </header>
+      <ul class="book-list">
+XXPROJECTSXX
+      </ul>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <p>XXFOOTERXX</p>
+      XXSOURCELINKXX
+    </div>
+  </footer>
+</body>
+</html>
