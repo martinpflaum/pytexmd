@@ -120,13 +120,13 @@ class HubTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             first = make_project(root, "First", "First Book")
-            second = make_project(root, "Second", "Second Book")
+            make_project(root, "Second", "Second Book")
             projects = discover_projects([root])
             self.assertEqual([project.title for project in projects], ["First Book", "Second Book"])
             direct = discover_projects([first / "build" / "html"])
             self.assertEqual(direct[0].title, "First Book")
-            self.assertEqual(direct[0].root, first)
-            self.assertNotEqual(direct[0].html_dir, second / "build" / "html")
+            self.assertEqual(direct[0].root, first.resolve())
+            self.assertEqual(direct[0].html_dir, (first / "build" / "html").resolve())
 
     def test_rebuild_removes_projects_no_longer_imported(self):
         with tempfile.TemporaryDirectory() as directory:

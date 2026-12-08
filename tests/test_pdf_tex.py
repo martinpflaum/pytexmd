@@ -56,10 +56,10 @@ def test_nested_overlays_keep_origin_and_entry_root_fallback(tmp_path):
         r"\import{}{empty.pdf_tex} \input{empty.pdf_tex}", encoding="utf-8")
     (tmp_path / "main.tex").write_text(r"\input{chapters/chapter}", encoding="utf-8")
     result = load_tex_file(str(tmp_path / "main.tex")).content
-    assert figures.as_posix() + "/}{local.pdf_tex}" in result
-    assert (tmp_path / "figs").as_posix() + "/}{root.pdf_tex}" in result
-    assert chapters.as_posix() + "/}{empty.pdf_tex}" in result
-    assert (chapters / "empty.pdf_tex").as_posix() in result
+    assert figures.resolve().as_posix() + "/}{local.pdf_tex}" in result
+    assert (tmp_path / "figs").resolve().as_posix() + "/}{root.pdf_tex}" in result
+    assert chapters.resolve().as_posix() + "/}{empty.pdf_tex}" in result
+    assert (chapters / "empty.pdf_tex").resolve().as_posix() in result
 
 
 def test_empty_import_and_failed_render_uses_labeled_companion(tmp_path):
@@ -69,7 +69,7 @@ def test_empty_import_and_failed_render_uses_labeled_companion(tmp_path):
         with unittest.TestCase().assertWarnsRegex(UserWarning, "pdflatex and pdftocairo"):
             result = render_pdf_tex(r"\import{}{figure.pdf_tex}", tmp_path / "main.tex", tmp_path / "out", allow_pdf_tex_compile=True)
     assert "companion image only" in result
-    assert (tmp_path / "figure.svg").as_posix() in result
+    assert (tmp_path / "figure.svg").resolve().as_posix() in result
     result = copy_graphics(result, tmp_path / "main.tex", tmp_path / "out", {})
     output = string_to_tree(r"\begin{document}" + result + r"\end{document}").to_string()
     assert "PDF+LaTeX overlay unavailable" in output
