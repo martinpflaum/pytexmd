@@ -33,15 +33,6 @@ extensions = ['myst_parser',
               "sphinxcontrib.bibtex",
               "sphinxcontrib.tikz"]
 
-tikz_latex_preamble = r"""
-\usepackage{amsmath}
-\usepackage{amssymb}
-\usepackage{mathrsfs}
-\usepackage{bbm}
-\usepackage{mathtools}
-\usepackage{tikz-cd}
-"""
-
 templates_path = ['_templates']
 exclude_patterns = []
 
@@ -59,10 +50,10 @@ tikz_latex_preamble = r"""
 \usepackage{mathtools}
 % --- extra math symbols ---
 \usepackage{mathrsfs}
-\usepackage{bbm}
+\IfFileExists{bbm.sty}{\usepackage{bbm}}{\providecommand{\mathbbm}[1]{\mathbb{#1}}}
 \usepackage{stmaryrd}
 \usepackage{bm}
-\usepackage{dsfont}
+\IfFileExists{dsfont.sty}{\usepackage{dsfont}}{\providecommand{\mathds}[1]{\mathbb{#1}}}
 % --- tikz / diagrams ---
 \usepackage{tikz-cd}
 \usepackage{xcolor}
@@ -179,6 +170,26 @@ if not hasattr(_pytexmd_tikz, "_pytexmd_original_html_visit_tikz"):
 
 _pytexmd_tikz_html_visit = _pytexmd_tikz._pytexmd_original_html_visit_tikz
 _pytexmd_tikz_html_depart = _pytexmd_tikz._pytexmd_original_html_depart_tikz
+if not hasattr(_pytexmd_tikz, "_pytexmd_original_html_visit_tikzinline"):
+    _pytexmd_tikz._pytexmd_original_html_visit_tikzinline = _pytexmd_tikz.html_visit_tikzinline
+_pytexmd_tikz_inline_visit = _pytexmd_tikz._pytexmd_original_html_visit_tikzinline
+
+
+def _pytexmd_html_visit_tikzinline(translator, node):
+    from docutils import nodes
+
+    start = len(translator.body)
+    if _pytexmd_shutil.which(translator.builder.config.latex_engine):
+        try:
+            _pytexmd_tikz_inline_visit(translator, node)
+        except nodes.SkipNode:
+            pass
+    output = translator.body[start:]
+    if not output or any('src="None"' in fragment for fragment in output):
+        del translator.body[start:]
+        source = translator.encode(node.get("tikz", "")).strip()
+        translator.body.append('<code class="tikz-fallback" title="TikZ diagram source">' + source + '</code>')
+    raise nodes.SkipNode
 
 
 def _pytexmd_html_visit_tikz(translator, node):
@@ -254,6 +265,7 @@ def _pytexmd_html_depart_tikz(translator, node):
 
 _pytexmd_tikz.html_visit_tikz = _pytexmd_html_visit_tikz
 _pytexmd_tikz.html_depart_tikz = _pytexmd_html_depart_tikz
+_pytexmd_tikz.html_visit_tikzinline = _pytexmd_html_visit_tikzinline
 
 
 def _pytexmd_unique_wrapper_ids(app, doctree, docname):

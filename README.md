@@ -132,6 +132,10 @@ or GitLab Pages artifact. Set an optional `ref` to pin a commit, tag, or
 branch. With no ref, a cache miss builds the repository’s default branch.
 MathJax macros in each entry extend the built-in defaults.
 
+Set `hub.require_tikz` to `true` to fail the build if a book contains a
+TikZ source fallback or a missing diagram image. The error lists the affected
+HTML pages. Install the TeX packages used by the books on the runner.
+
 Use the optional `latex_search_paths` list at the top level or on an
 individual repository to find shared includes, styles, and bibliographies.
 Each entry is a directory relative to the manifest or a Git repository with

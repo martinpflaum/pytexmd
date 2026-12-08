@@ -8,10 +8,25 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 from pytexmd.file_loader import load_tex_file
-from pytexmd.hub_pipeline import build_hub
+from pytexmd.hub_pipeline import _check_tikz, build_hub
 
 
 class HubPipelineTests(unittest.TestCase):
+    def test_tikz_audit_rejects_source_fallbacks_and_missing_images(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            page = root / "chapter.html"
+            image = '<img src="_images/tikz.svg" alt="Figure made with TikZ">'
+            page.write_text('<div class="admonition warning tikz-fallback"></div>' + image, encoding="utf-8")
+            with self.assertRaises(RuntimeError) as error:
+                _check_tikz("example", root)
+            self.assertIn("chapter.html: TikZ source fallback", str(error.exception))
+            self.assertIn("chapter.html: missing or empty TikZ image", str(error.exception))
+            page.write_text(image, encoding="utf-8")
+            (root / "_images").mkdir()
+            (root / "_images" / "tikz.svg").write_text("<svg/>", encoding="utf-8")
+            _check_tikz("example", root)
+
     def test_shared_search_keeps_local_precedence_and_rejects_ambiguous_names(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

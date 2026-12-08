@@ -10,10 +10,11 @@ import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import unquote
 
 from .config import DEFAULT_MATHJAX_MACROS
 from .core import process_file
-from .hub import generate_hub
+from .hub import _IMG_TAG_RE, _img_attributes, generate_hub
 from .sphinx_doc import make_html
 
 
@@ -113,7 +114,30 @@ def _tex_environment(checkout, book_folder, search_paths):
                 os.environ[name] = value
 
 
-def _build_book(book_id, book, hub_version, cache, config_dir, search_entries, resolve_search_paths):
+def _check_tikz(book_id, html_dir):
+    """Reject source fallbacks and missing TikZ images before publishing a book."""
+    failures = []
+    count = 0
+    for page in sorted(html_dir.rglob("*.html")):
+        source = page.read_text(encoding="utf-8")
+        for _ in re.finditer(r'<(?:div|code)\b[^>]*\bclass="[^"]*\btikz-fallback\b[^"]*"', source):
+            failures.append(f"{page.relative_to(html_dir)}: TikZ source fallback")
+        for tag in _IMG_TAG_RE.finditer(source):
+            attrs = _img_attributes(tag.group())
+            src = attrs.get("src", "")
+            if attrs.get("alt") != "Figure made with TikZ" and not Path(src).name.startswith("tikz-"):
+                continue
+            image = page.parent / unquote(src)
+            if not image.is_file() or image.stat().st_size == 0:
+                failures.append(f"{page.relative_to(html_dir)}: missing or empty TikZ image {src!r}")
+            else:
+                count += 1
+    if failures:
+        raise RuntimeError(f"TikZ rendering failed for {book_id}:\n" + "\n".join(failures))
+    print(f"Verified {count} TikZ images for {book_id}", flush=True)
+
+
+def _build_book(book_id, book, hub_version, cache, config_dir, search_entries, resolve_search_paths, *, require_tikz=False):
     book_version = book["version"]
     versions = [hub_version, book_version]
     if search_entries:
@@ -122,6 +146,8 @@ def _build_book(book_id, book, hub_version, cache, config_dir, search_entries, r
     target = cache / book_id / key / book_id
     ready = target / "build" / "html" / "index.html"
     if ready.is_file():
+        if require_tikz:
+            _check_tikz(book_id, ready.parent)
         print(f"Reuse {book_id} (version {book_version})", flush=True)
         return target
 
@@ -148,6 +174,8 @@ def _build_book(book_id, book, hub_version, cache, config_dir, search_entries, r
             built = make_html(str(sphinx), raise_on_error=True)
         if not (built / "index.html").is_file() or not (built / "_static").is_dir():
             raise RuntimeError(f"Sphinx did not produce a complete HTML site for {book_id}")
+        if require_tikz:
+            _check_tikz(book_id, built)
 
         # Publish only a completed entry. The cache excludes clones and Sphinx doctrees.
         staged = work / book_id
@@ -175,6 +203,9 @@ def build_hub(config_path, output, cache_dir):
     if not isinstance(hub, dict):
         raise ValueError("hub must be a JSON object")
     hub_version = _version(hub.get("version"), "hub.version")
+    require_tikz = hub.get("require_tikz", False)
+    if not isinstance(require_tikz, bool):
+        raise ValueError("hub.require_tikz must be true or false")
     books = config.get("repositories")
     if not isinstance(books, dict) or not books:
         raise ValueError("repositories must be a nonempty JSON object")
@@ -209,7 +240,8 @@ def build_hub(config_path, output, cache_dir):
 
         for order, (book_id, book) in enumerate(books.items()):
             project = _build_book(book_id, book, hub_version, cache, config_path.parent,
-                                  [*book_paths[book_id], *shared], resolve_search_paths)
+                                  [*book_paths[book_id], *shared], resolve_search_paths,
+                                  require_tikz=require_tikz)
             inputs.append(project)
             metadata = {**book, "title": book.get("title", book_id), "order": book.get("order", order)}
             if book.get("repository_pdf"):
