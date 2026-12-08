@@ -165,6 +165,16 @@ Changing the search list or dependency ref invalidates affected cached books.
 Pin a dependency commit for reproducible builds, or bump book versions to
 refresh builds after a dependency branch moves.
 
+For includes such as `\input{../Companion/sections/example}`, set the book's
+`source_dependencies` to
+`{"Companion": {"repository": "https://example.com/companion.git"}}`.
+Each key names a directory beside the book checkout. Each dependency also
+accepts an optional `ref`.
+
+Set `"latex_numbering": true` on a book to preserve its LaTeX section
+numbers. Chapters following `\appendix` appear in an Appendices group
+in the table of contents, with their own lettered numbering.
+
 Hub branding supports `logo`, `stylesheet`, `title`, `tagline`, `footer`,
 `source_url`, `source_label`, `hero_mark`, `hero_eyebrow`, `browse_label`,
 `collection_kicker`, `collection_title`, and `collection_description`.

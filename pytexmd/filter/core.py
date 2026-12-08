@@ -118,6 +118,7 @@ SECTION_LIKE_COMMANDS_TO_END = {
 SEC_DEF_SPLITTER = "XXSEC_DEF_SPLITTERXX"
 SEC_PREFIX_BEGIN = "XXSEC_PREFIX_BEGINXX"
 SEC_PREFIX_END = "XXSEC_PREFIX_ENDXX"
+APPENDIX_HEADING = "<!-- pytexmd-appendix-heading -->"
 
 
 def raw_label_func(label:str,idx:int)->str:
@@ -721,6 +722,7 @@ class SectionLike(StructureMaker):
         self.current_number = 0
         self.number = ""
         self.nav_heading = False
+        self.appendix_heading = False
 
     def is_numbered(self):
         return not "*" in self.command_name
@@ -749,7 +751,8 @@ class SectionLike(StructureMaker):
         if self.nav_heading and self.name.casefold() == "table of contents" and not out.strip():
             return ""
         
-        out = comment +begin_comment+ pre + out.lstrip() + end_comment +"\n"
+        marker = APPENDIX_HEADING + "\n" if self.appendix_heading else ""
+        out = comment + marker + begin_comment + pre + out.lstrip() + end_comment + "\n"
         
         return out
     
@@ -819,9 +822,9 @@ class SectionLikeSearcher(Searcher):
         name,content = splitting.split_on_first_brace(content)
         boundary = self.boundary.search(content)
         split_at = boundary.start() if boundary else len(content)
-        backmatter = splitting.position_of(content, r"\backmatter")
-        if backmatter != -1:
-            split_at = min(split_at, backmatter)
+        matter_boundary = re.search(r"(?<!\\)\\(?:appendix|backmatter)(?![A-Za-z])", content)
+        if matter_boundary:
+            split_at = min(split_at, matter_boundary.start())
         content, post = content[:split_at], content[split_at:]
         if name == "":
             return pre,Undefined(content,parent),post

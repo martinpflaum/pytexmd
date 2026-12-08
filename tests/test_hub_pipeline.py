@@ -57,7 +57,8 @@ class HubPipelineTests(unittest.TestCase):
         (repo / "main.tex").write_text(
             "\\documentclass{article}\n\\begin{document}\n\\section{Start}\n"
             "Sample text $\\projectMacro{x}$ and $\\ltsbrak x\\rtsbrak$. "
-            "\\input{shared-part}\n\\bibliography{shared-catalog}\n\\end{document}\n",
+            "\\input{shared-part} \\input{../Companion/snippets/sibling-part}\n"
+            "\\bibliography{shared-catalog}\n\\end{document}\n",
             encoding="utf-8",
         )
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
@@ -68,6 +69,7 @@ class HubPipelineTests(unittest.TestCase):
         (dependency / "snippets").mkdir(parents=True)
         (dependency / "catalog").mkdir()
         (dependency / "snippets" / "shared-part.tex").write_text(r"Shared content \cite{sharedEntry}.", encoding="utf-8")
+        (dependency / "snippets" / "sibling-part.tex").write_text("Sibling repository content.", encoding="utf-8")
         (dependency / "catalog" / "shared-catalog.bib").write_text(
             "@book{sharedEntry, author={Test, A.}, title={Shared Bibliography Title}, publisher={Test Press}, year={2026}}",
             encoding="utf-8",
@@ -85,7 +87,8 @@ class HubPipelineTests(unittest.TestCase):
                     "stylesheet": "brand.css", "collection_title": "Read the manuscripts"},
             "repositories": {
                 name: {"version": 1, "repository": "source-book", "main_tex": "main.tex",
-                       "title": name.title(), "mathjax_macros": {"projectMacro": ["{#1}", 1]}}
+                       "title": name.title(), "mathjax_macros": {"projectMacro": ["{#1}", 1]},
+                       "source_dependencies": {"Companion": {"repository": "source-dependency"}}}
                 for name in ("alpha", "beta")
             },
         }
@@ -111,6 +114,7 @@ class HubPipelineTests(unittest.TestCase):
         assert "projectMacro" in book_pages and "ensuremath" in book_pages
         assert "[tex]/unicode" in book_pages and "x3015" in book_pages and r"\rtsbrak" in book_pages
         assert "Shared content" in book_pages and "Shared Bibliography Title" in book_pages
+        assert "Sibling repository content." in book_pages
 
         _, unchanged = run()
         assert "Reuse alpha" in unchanged and "Reuse beta" in unchanged

@@ -276,6 +276,7 @@ class BookCounters:
         self.extra_resets = defaultdict(set)
         self.representations = {"part": r"\Roman{part}"}
         self.mainmatter = True
+        self.appendix = False
         self.para_counter = re.search(
             r"\\(?:newcommand|renewcommand)\*?\s*(?:\{\\para\}|\\para)(?![A-Za-z])"
             r"(?:(?!\\(?:newcommand|renewcommand)|\n\n).)*?\\refstepcounter\{([A-Za-z]+)\}",
@@ -294,7 +295,9 @@ class BookCounters:
         name, args = node.command, node.arguments
         if name in ("frontmatter", "mainmatter", "backmatter"):
             self.mainmatter = name == "mainmatter"
+            self.appendix = False
         elif name == "appendix":
+            self.appendix = True
             counter = "chapter" if self.has_chapters else "section"
             self.values[counter] = 0
             self.values["section" if counter == "chapter" else "subsection"] = 0
@@ -410,6 +413,7 @@ class BookCounters:
             elif isinstance(node, figures.FloatLabel):
                 labels.names[node.target] = current
             elif isinstance(node, core.SectionLike):
+                node.appendix_heading = self.appendix
                 if node.is_numbered():
                     counter = node.command_name[1:]
                     if (self.mainmatter or counter != "chapter") and _SECTION_LEVEL[counter] <= self.values["secnumdepth"]:

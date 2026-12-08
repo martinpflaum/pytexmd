@@ -11,6 +11,61 @@ from pytexmd.filter.file_maker import split_document_to_files, string_to_tree
 
 
 class BookConversionTests(unittest.TestCase):
+    def test_appendix_chapters_are_numbered_and_grouped_outside_the_last_part(self):
+        source = r"""\documentclass{book}
+\begin{document}
+\part{Main text}\chapter{Body}Main.
+\appendix
+\chapter{First appendix}\label{app:first}
+\section{Details}First.
+\chapter{Second appendix}\label{app:second}
+\section{Details}See \ref{app:first} and \ref{app:second}.
+\backmatter
+\chapter{Afterword}Closing text.
+\end{document}"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            document = string_to_tree(source, latex_numbering=True)
+            split_document_to_files(document, directory, depth=2, include_bibliography=True, project_title="Book")
+            toc = (root / "index.md").read_text(encoding="utf-8")
+            self.assertIn(":caption: Appendices\n\nfirst_appendix\nsecond_appendix", toc)
+            self.assertIn("```\n\n```{toctree}\n:maxdepth: 2\n\nafterword\nreferences", toc)
+            part = (root / "main_text.md").read_text(encoding="utf-8")
+            self.assertNotIn("first_appendix", part)
+            self.assertIn("# A First appendix", (root / "first_appendix.md").read_text(encoding="utf-8"))
+            self.assertIn("# B Second appendix", (root / "second_appendix.md").read_text(encoding="utf-8"))
+            self.assertIn("# A.1 Details", (root / "details.md").read_text(encoding="utf-8"))
+            second = (root / "details_2.md").read_text(encoding="utf-8")
+            self.assertIn("# B.1 Details", second)
+            self.assertIn("[A](#app:first_0) and [B](#app:second_0)", second)
+
+    def test_manual_appendix_part_keeps_its_numbered_child_toctree(self):
+        source = r"""\documentclass{book}
+\begin{document}
+\part{Main text}\chapter{Body}Main.
+\renewcommand\thechapter{A.\arabic{chapter}}
+\setcounter{chapter}{3}
+\part*{Appendix A. Mathematical Toolbox}
+\chapter{$C^{\ast}$-Algebras}
+\section{Infinite tensor products}An appendix section.
+\part*{Back Matter}Closing text.
+\end{document}"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            document = string_to_tree(source, latex_numbering=True)
+            split_document_to_files(document, directory, depth=3, include_bibliography=False, project_title="Book")
+            index = (root / "index.md").read_text(encoding="utf-8")
+            self.assertIn(":caption: Appendices\n\nappendix_a_mathematical_toolbox", index)
+            parent = (root / "appendix_a_mathematical_toolbox.md").read_text(encoding="utf-8")
+            self.assertIn("# Appendix A. Mathematical Toolbox", parent)
+            self.assertIn("\ncast_algebras\n", parent)
+            self.assertNotIn(":caption: Appendices", parent)
+            chapter = (root / "cast_algebras.md").read_text(encoding="utf-8")
+            self.assertIn(r"# A.4 $C^{\ast}$-Algebras", chapter)
+            self.assertIn("\ninfinite_tensor_products\n", chapter)
+            section = (root / "infinite_tensor_products.md").read_text(encoding="utf-8")
+            self.assertIn("# A.4.1 Infinite tensor products", section)
+
     def test_inline_math_references_in_footnote_definitions(self):
         source = r"""\newtheorem{lemma}{Lemma}[section]
 \begin{document}\section{First}

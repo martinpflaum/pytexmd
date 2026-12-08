@@ -66,6 +66,23 @@ def _search_entries(value, field):
     return value
 
 
+def _source_dependencies(value, field):
+    if not isinstance(value, dict):
+        raise ValueError(f"{field} must map sibling checkout names to repositories")
+    for name, dependency in value.items():
+        if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name)
+                or name.casefold() in {"checkout", "sphinx"}
+                or not isinstance(dependency, dict)):
+            raise ValueError(f"Invalid sibling checkout {name!r} in {field}")
+        for key in ("repository", "ref"):
+            setting = dependency.get(key, "HEAD" if key == "ref" else None)
+            if not isinstance(setting, str) or not setting.strip() or setting.startswith("-"):
+                raise ValueError(f"{field}.{name}.{key} must be a nonempty string")
+    if len({name.casefold() for name in value}) != len(value):
+        raise ValueError(f"{field} has duplicate sibling checkout names")
+    return value
+
+
 def _search_directories(entries, config_dir, work, clones):
     directories = []
     for entry in entries:
@@ -142,6 +159,9 @@ def _build_book(book_id, book, hub_version, cache, config_dir, search_entries, r
     versions = [hub_version, book_version]
     if search_entries:
         versions.append(search_entries)
+    dependencies = book.get("source_dependencies", {})
+    if dependencies:
+        versions.append(dependencies)
     key = hashlib.sha256(json.dumps(versions, sort_keys=True).encode()).hexdigest()
     target = cache / book_id / key / book_id
     ready = target / "build" / "html" / "index.html"
@@ -157,6 +177,8 @@ def _build_book(book_id, book, hub_version, cache, config_dir, search_entries, r
         checkout = work / "checkout"
         _clone_repository(book["repository"], book.get("ref", "HEAD"), checkout, config_dir,
                           submodules=book.get("submodules", False))
+        for name, dependency in dependencies.items():
+            _clone_repository(dependency["repository"], dependency.get("ref", "HEAD"), work / name, config_dir)
         tex = _checkout_file(checkout, book["main_tex"], f"{book_id}.main_tex")
         sphinx = work / "sphinx"
         search_paths = resolve_search_paths(search_entries)
@@ -222,6 +244,7 @@ def build_hub(config_path, output, cache_dir):
         if not isinstance(book.get("mathjax_macros", {}), dict):
             raise ValueError(f"{book_id}.mathjax_macros must be a JSON object")
         book_paths[book_id] = _search_entries(book.get("latex_search_paths", []), f"{book_id}.latex_search_paths")
+        _source_dependencies(book.get("source_dependencies", {}), f"{book_id}.source_dependencies")
 
     cache = Path(cache_dir).resolve()
     output = Path(output).resolve()

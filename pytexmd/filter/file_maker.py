@@ -12,6 +12,7 @@ from . import preprocessor,enumitem,equations,antibugs,core,splitting, text, fig
 
 from typing import List
 from pathlib import Path
+from itertools import groupby
 import os
 import re
 
@@ -320,6 +321,8 @@ def split_by_sections(content_string, max_depth=2, *, include_book_headings=Fals
                 'start_pos': match.start(),
                 'begin_pos': begin_pos,
                 'end_pos': end_pos + len(end_marker),
+                'appendix': core.APPENDIX_HEADING in content_string[match.end():begin_pos]
+                            or bool(re.match(r"Appendix\s+[A-Z](?:[.:\s]|$)", name)),
                 'children': [],
                 'child_files': []  # Track children file names
             })
@@ -419,7 +422,7 @@ def _get_inter_and_trailing_content(section):
 
 _MARKED_HEADING = re.compile(
     rf"(?P<marker><!-- {core.SEC_DEF_SPLITTER}(?P<command>\\[a-z]+\*?){core.SEC_DEF_SPLITTER}"
-    rf"[^\n]* -->\n<!-- {core.SEC_PREFIX_BEGIN}[^\n]* -->"
+    rf"[^\n]* -->\n(?:{re.escape(core.APPENDIX_HEADING)}\n)?<!-- {core.SEC_PREFIX_BEGIN}[^\n]* -->"
     r"\n+(?:\([^\n]*\)=\n)?)(?P<hashes>#{1,6}) "
 )
 
@@ -491,11 +494,6 @@ def write_section_files(section, output_folder, max_depth, current_depth=0, outp
             if own_content.strip():
                 f.write(page_content(own_content).strip() + "\n\n")
 
-            # Toctree navigation must not add implicit section numbers.
-            f.write("```{toctree}\n")
-            f.write(":maxdepth: 2\n")
-            f.write("\n")
-
             child_files = []
             for child in section['children']:
                 child_filename = write_section_files(
@@ -510,11 +508,20 @@ def write_section_files(section, output_folder, max_depth, current_depth=0, outp
 
             section['child_files'] = child_files
 
-            for child_file in child_files:
-                f.write(f"{child_file}\n")
-            for extra in extra_toc:
-                f.write(f"{extra}\n")
-            f.write("```\n")
+            entries = [
+                (child.get("appendix", False) and not section.get("appendix", False), filename)
+                for child, filename in zip(section["children"], child_files)
+            ]
+            entries.extend((False, filename) for filename in extra_toc)
+            # Keep LaTeX's numbers and expose appendices as a distinct navigation group.
+            for appendix, group in groupby(entries, key=lambda entry: entry[0]):
+                f.write("```{toctree}\n:maxdepth: 2\n")
+                if appendix:
+                    f.write(":caption: Appendices\n")
+                f.write("\n")
+                for _, child_file in group:
+                    f.write(f"{child_file}\n")
+                f.write("```\n\n")
 
             # Write content that lives between/after numbered children:
             # unnumbered sections (\section*), trailing text, appended

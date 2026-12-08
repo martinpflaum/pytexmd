@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pytexmd"
-version = "1.2.2"
+version = "1.2.3"
 description = "Translate LaTeX documents to Markdown/MyST and HTML, with CLI and Sphinx integration."
 authors = [
     { name = "Martin Pflaum", email = "contact@martinpflaum.com" }
