@@ -257,7 +257,8 @@ def _inject_book_chrome(
         + '><div class="pytexmd-hub-inner">'
         '<label class="pytexmd-hub-menu" for="__navigation" aria-label="Toggle book navigation">'
         '<span class="icon"><svg><use href="#svg-menu"></use></svg></span></label>'
-        f'<a class="pytexmd-hub-home" href="{escaped_hub_href}">{_logo(logo_href)}{html.escape(hub_title)}</a>'
+        f'<a class="pytexmd-hub-home" href="{escaped_hub_href}" aria-label="{html.escape(hub_title, quote=True)}">'
+        f'<span class="pytexmd-hub-wordmark">{_logo(logo_href)}{html.escape(hub_title)}</span></a>'
         f'<a class="pytexmd-hub-book" href="{html.escape(book_href, quote=True)}">{html.escape(book_title)}</a>'
         '<span class="pytexmd-hub-links">'
         + source_link

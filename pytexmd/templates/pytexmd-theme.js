@@ -2,6 +2,13 @@
   if (document.querySelector(".pytexmd-hub-nav")) return;
 
   const buttons = [];
+  const today = new Date();
+  if (today.getMonth() === 11 && today.getDate() >= 24 && today.getDate() <= 26
+      && (!document.body.dataset.theme || document.body.dataset.theme === "auto")) {
+    let savedTheme;
+    try { savedTheme = localStorage.getItem("theme"); } catch { /* Storage is optional. */ }
+    if (!savedTheme) document.body.dataset.theme = "christmas";
+  }
   function availableThemes() {
     const now = new Date();
     return now.getMonth() === 11 && now.getDate() <= 26

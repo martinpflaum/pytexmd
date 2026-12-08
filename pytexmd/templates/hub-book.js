@@ -30,6 +30,11 @@
   });
 
   var body = document.body;
+  if (document.documentElement.dataset.santa === "true" && (!body.dataset.theme || body.dataset.theme === "auto")) {
+    var savedTheme;
+    try { savedTheme = localStorage.getItem("theme"); } catch (error) { /* Storage is optional. */ }
+    if (!savedTheme) body.dataset.theme = "christmas";
+  }
   var navigation = document.querySelector(".pytexmd-hub-nav");
   var themeButton = document.querySelector("[data-book-theme-toggle]");
   var themeLabel = themeButton ? themeButton.querySelector("[data-theme-label]") : null;

@@ -7,13 +7,13 @@
   <meta name="color-scheme" content="light dark">
   <title>XXTITLEXX</title>
   <script>
-    try {
-      const theme = localStorage.getItem("theme") || "auto";
-      const now = new Date();
-      document.documentElement.dataset.theme =
-        theme === "christmas" && (now.getMonth() !== 11 || now.getDate() > 26) ? "auto" : theme;
-    }
-    catch (error) { document.documentElement.dataset.theme = "auto"; }
+    const now = new Date();
+    const christmasAvailable = now.getMonth() === 11 && now.getDate() <= 26;
+    let theme;
+    try { theme = localStorage.getItem("theme"); } catch (error) { /* Storage is optional. */ }
+    const defaultTheme = christmasAvailable && now.getDate() >= 24 ? "christmas" : "auto";
+    document.documentElement.dataset.theme = theme === "christmas" && !christmasAvailable
+      ? "auto" : theme || defaultTheme;
   </script>
   <link rel="stylesheet" href="_static/hub.css">
   <script src="_static/hub.js" defer></script>

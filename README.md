@@ -93,7 +93,9 @@ and from Good Friday through Easter Monday (Western Gregorian Easter), inclusive
 Dates use the visitor's local calendar and refresh when the page becomes visible;
 the selected theme is unchanged. Christmas can be selected December 1-26
 inclusive. Outside that window, a saved Christmas preference displays Auto.
-A small Santa hat appears only on December 24-26. These dates use the visitor's local time.
+From December 24-26, Christmas is the startup theme for visitors without a
+saved choice, and a small Santa hat appears in the navigation. These dates
+use the visitor's local time.
 
 ```bash
 pytexmd-hub path/to/sites --output path/to/website --config path/to/hub.json

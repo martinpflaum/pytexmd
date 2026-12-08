@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
+const pathModule = require("node:path");
 
 for (const [index, path] of process.argv.slice(2).entries()) {
   const book = index === 1;
@@ -23,9 +24,34 @@ for (const [index, path] of process.argv.slice(2).entries()) {
   class LocalDate extends Date {
     constructor() { super(date + "T12:00:00"); }
   }
-  vm.runInNewContext(fs.readFileSync(path, "utf8"), { document, window, Date: LocalDate,
-    localStorage: { setItem: (k, v) => { stored = v; } }, MutationObserver: class { observe() {} } });
+  const script = fs.readFileSync(path, "utf8");
+  function run(saved = null) {
+    const context = { document, window, Date: LocalDate,
+      localStorage: { getItem: () => saved, setItem: (key, value) => { stored = value; } },
+      MutationObserver: class { observe() {} } };
+    visibility.length = 0;
+    root.dataset.theme = body.dataset.theme = saved || "auto";
+    if (!book) {
+      const template = fs.readFileSync(pathModule.join(pathModule.dirname(path), "hub_index.html"), "utf8");
+      vm.runInNewContext(template.match(/<script>([\s\S]*?)<\/script>/)[1], context);
+    }
+    vm.runInNewContext(script, context);
+  }
   const target = book ? body : root;
+  for (const [day, saved, expected] of [
+    ["2024-12-23", null, "auto"],
+    ["2024-12-24", null, "christmas"],
+    ["2024-12-25", "dark", "dark"],
+    ["2024-12-26", null, "christmas"],
+    ["2024-12-27", "christmas", "auto"],
+  ]) {
+    date = day;
+    run(saved);
+    assert.equal(target.dataset.theme, expected);
+    assert.equal(stored, undefined);
+  }
+  date = "2024-12-01";
+  run();
   for (const theme of ["light", "dark", "christmas", "light"]) {
     clicks.click();
     assert.equal(target.dataset.theme, theme);

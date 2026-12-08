@@ -99,7 +99,8 @@ class HubTests(unittest.TestCase):
             self.assertIn('Compiled to HTML with <a href="https://github.com/martinpflaum/pytexmd">PyTeXmd</a>', page)
             self.assertNotIn('class="theme-toggle"', page)
             self.assertNotIn('class="pytexmd-hub-index"', page)
-            self.assertIn('<a class="pytexmd-hub-home" href="../../index.html">Test Library</a>', page)
+            self.assertIn('<a class="pytexmd-hub-home" href="../../index.html" aria-label="Test Library">', page)
+            self.assertIn('<span class="pytexmd-hub-wordmark">Test Library</span>', page)
             self.assertIn('GitLab sources', page)
             self.assertNotIn('class="announcement"', page)
             self.assertIn('href="../../index.html"', page)
@@ -202,6 +203,40 @@ class HubTests(unittest.TestCase):
         subprocess.run([shutil.which("node"), str(root / "tests/hub_theme.js"),
                         str(root / "pytexmd/templates/hub.js"),
                         str(root / "pytexmd/templates/hub-book.js")], check=True)
+
+    @unittest.skipUnless(os.environ.get("PYTEXMD_TEST_BROWSER"), "PYTEXMD_TEST_BROWSER is not set")
+    def test_mobile_book_navigation_is_compact(self):
+        stylesheet = (Path(__file__).parents[1] / "pytexmd/templates/hub-book.css").as_uri()
+        with tempfile.TemporaryDirectory() as directory:
+            page = Path(directory) / "index.html"
+            page.write_text(
+                f'<!doctype html><link rel="stylesheet" href="{stylesheet}">'
+                '<header class="pytexmd-hub-nav"><div class="pytexmd-hub-inner">'
+                '<a class="pytexmd-hub-home" href="/" aria-label="Example Library">'
+                '<span class="pytexmd-hub-wordmark">Example Library</span></a>'
+                '<a class="pytexmd-hub-book" href="/book">An Example Book</a></div></header>'
+                '<nav class="related-pages">'
+                '<a class="prev-page" href="/prev"><span class="page-info"><span class="context">Previous</span>'
+                '<span class="title">Previous chapter’s long title</span></span></a>'
+                '<a class="next-page" href="/next"><span class="page-info"><span class="context">Next</span>'
+                '<span class="title">Next chapter’s long title</span></span></a></nav>'
+                '<script>const q = (selector) => document.querySelector(selector);'
+                'const prev = q(".prev-page").getBoundingClientRect();'
+                'const next = q(".next-page").getBoundingClientRect();'
+                'document.body.dataset.mobile = [prev.top === next.top && prev.right <= next.left,'
+                'getComputedStyle(q(".pytexmd-hub-wordmark")).display,'
+                'getComputedStyle(q(".pytexmd-hub-home"), "::before").maskImage.startsWith("url"),'
+                'getComputedStyle(q(".next-page .title")).clipPath,'
+                'q(".pytexmd-hub-book").getBoundingClientRect().width > 0].join("|");</script>',
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                [os.environ["PYTEXMD_TEST_BROWSER"], "--headless=new", "--disable-gpu", "--no-sandbox",
+                 "--window-size=520,900", "--allow-file-access-from-files",
+                 "--user-data-dir=" + str(Path(directory) / "profile"), "--dump-dom", page.as_uri()],
+                capture_output=True, text=True, timeout=60, check=True,
+            )
+            self.assertIn('data-mobile="true|none|true|inset(50%)|true"', result.stdout)
 
     @unittest.skipUnless(os.environ.get("PYTEXMD_TEST_BROWSER"), "PYTEXMD_TEST_BROWSER is not set")
     def test_christmas_in_dark_browser(self):
