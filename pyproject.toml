@@ -37,6 +37,7 @@ pytexmd-html = "app.PytexmdConverter.cli:main"
 pytexmd-gui = "app.PytexmdConverter.gui:main"
 pytexmd-editor = "app.PytexmdEditor.editor:main"
 pytexmd-hub = "pytexmd.hub_cli:main"
+pytexmd-hub-build = "pytexmd.hub_pipeline:main"
 
 [tool.setuptools.packages.find]
 include = ["pytexmd*", "app*"]

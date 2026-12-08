@@ -110,6 +110,45 @@ A small Santa hat appears only on December 24-26. These dates use the visitor's 
 pytexmd-hub path/to/sites --output path/to/website --config path/to/hub.json
 ```
 
+### Build a hub directly from Git repositories
+
+`pytexmd-hub-build hub.json --output public --cache .pytexmd-cache` clones
+LaTeX projects, converts them with PyTeXmd, builds their Sphinx HTML, and
+assembles a static hub.
+
+```json
+{
+  "hub": {
+    "version": 1,
+    "title": "My library",
+    "tagline": "Research notes and books",
+    "logo": "branding/logo.png"
+  },
+  "repositories": {
+    "sample-book": {
+      "version": 1,
+      "repository": "https://gitlab.example.com/library/sample-book.git",
+      "main_tex": "book/main.tex",
+      "title": "Sample Book",
+      "mathjax_macros": {"RR": "\\mathbb{R}"}
+    }
+  }
+}
+```
+
+Change a book’s `version` to reconvert it or change `hub.version` to
+reconvert all books. A cache miss also rebuilds the affected book. Preserve
+the cache directory between CI jobs and publish `public/` as a static site
+or GitLab Pages artifact. Set an optional `ref` to pin a commit, tag, or
+branch. With no ref, a cache miss builds the repository’s default branch.
+MathJax macros in each entry extend the built-in defaults.
+
+Hub branding supports `logo`, `stylesheet`, `title`, `tagline`, `footer`,
+`source_url`, `source_label`, `hero_mark`, `hero_eyebrow`, `browse_label`,
+`collection_kicker`, `collection_title`, and `collection_description`.
+Logo and stylesheet paths are relative to the JSON file. Git and the TeX
+tools needed by the books must be available on the runner.
+
 The original projects are not changed. Their built HTML and assets are copied
 to `website/books/<project>/`, so the output directory can be deployed directly
 to any static web host. Metadata is read from literal `project` and `author`

@@ -214,6 +214,7 @@ def _inject_book_chrome(
     book_title: str,
     source_url: str = "",
     source_label: str = "Sources",
+    logo_href: str = "",
     dark_diagrams_default: str | None = None,
 ) -> str:
     """Add a hub bar to a built Sphinx page, replacing a Furo announcement."""
@@ -256,7 +257,7 @@ def _inject_book_chrome(
         + '><div class="pytexmd-hub-inner">'
         '<label class="pytexmd-hub-menu" for="__navigation" aria-label="Toggle book navigation">'
         '<span class="icon"><svg><use href="#svg-menu"></use></svg></span></label>'
-        f'<a class="pytexmd-hub-home" href="{escaped_hub_href}">{html.escape(hub_title)}</a>'
+        f'<a class="pytexmd-hub-home" href="{escaped_hub_href}">{_logo(logo_href)}{html.escape(hub_title)}</a>'
         f'<a class="pytexmd-hub-book" href="{html.escape(book_href, quote=True)}">{html.escape(book_title)}</a>'
         '<span class="pytexmd-hub-links">'
         + source_link
@@ -440,6 +441,7 @@ def _copy_book(
     hub_title: str,
     source_url: str = "",
     source_label: str = "Sources",
+    logo: Path | None = None,
     dark_diagrams: _DarkDiagramOptions | None = None,
 ) -> None:
     shutil.copytree(project.html_dir, destination)
@@ -471,6 +473,7 @@ def _copy_book(
             book_title=project.title,
             source_url=source_url,
             source_label=source_label,
+            logo_href=_relative_url(logo, page.parent) if logo is not None else "",
             dark_diagrams_default=dark_diagrams.default_mode if dark_diagrams is not None else None,
         )
         page.write_text(updated, encoding="utf-8")
@@ -508,6 +511,12 @@ def _prepare_output(output: Path) -> None:
             shutil.rmtree(generated)
 
 
+def _logo(href: str) -> str:
+    if not href:
+        return ""
+    return f'<img class="pytexmd-hub-logo" src="{html.escape(href, quote=True)}" alt="">'
+
+
 def generate_hub(
     inputs: Iterable[str | os.PathLike[str]],
     output_dir: str | os.PathLike[str],
@@ -531,13 +540,24 @@ def generate_hub(
     source_url = str(config.get("source_url", ""))
     source_label = str(config.get("source_label", "Sources"))
     dark_diagrams = _dark_diagram_options(config)
+    logo_source = (base / str(config["logo"])).resolve() if config.get("logo") else None
+    if logo_source is not None and (
+        not logo_source.is_file() or logo_source.suffix.lower() not in {".svg", ".png", ".webp", ".jpg", ".jpeg"}
+    ):
+        raise ValueError(f"Logo must be an SVG, PNG, WebP or JPEG file: {logo_source}")
+    custom_css = (base / str(config["stylesheet"])).read_text(encoding="utf-8") if config.get("stylesheet") else ""
 
     output = Path(output_dir).expanduser().resolve()
     _prepare_output(output)
     static = output / "_static"
     static.mkdir(parents=True, exist_ok=True)
-    (static / "hub.css").write_text(_read_template("hub.css"), encoding="utf-8")
-    (static / "hub-book.css").write_text(_read_template("hub-book.css"), encoding="utf-8")
+    for css in ("hub.css", "hub-book.css"):
+        (static / css).write_text(_read_template(css) + "\n" + custom_css, encoding="utf-8")
+    logo = None
+    if logo_source is not None:
+        logo = static / f"hub-logo{logo_source.suffix.lower()}"
+        if logo_source != logo:
+            shutil.copyfile(logo_source, logo)
     (static / "hub-book.js").write_text(_read_template("hub-book.js"), encoding="utf-8")
     (static / "hub.js").write_text(_read_template("hub.js"), encoding="utf-8")
     for asset in _TEMPLATE_DIR.glob("pytexmd-lists.*"):
@@ -555,6 +575,7 @@ def generate_hub(
             title,
             source_url=source_url,
             source_label=source_label,
+            logo=logo,
             dark_diagrams=dark_diagrams,
         )
         pdf_href = None
@@ -580,17 +601,28 @@ def generate_hub(
         source_action = f'<a class="button button-secondary" href="{escaped_source_url}">{escaped_source_label}</a>'
         nav_source = f'<a href="{escaped_source_url}">{escaped_source_label}</a>'
     collection_label = f"{len(projects)} book" + ("" if len(projects) == 1 else "s")
+    copy = {
+        "XXHEROEYEBROWXX": config.get("hero_eyebrow", f"{collection_label} · Open mathematical library"),
+        "XXHEROMARKXX": config.get("hero_mark", "∑"),
+        "XXBROWSELABELXX": config.get("browse_label", "Browse the collection"),
+        "XXCOLLECTIONKICKERXX": config.get("collection_kicker", "Collection"),
+        "XXCOLLECTIONTITLEXX": config.get("collection_title", "Explore the books"),
+        "XXCOLLECTIONDESCRIPTIONXX": config.get("collection_description",
+                                                   "Read each book online with its original mathematical notation, navigation, and figures."),
+    }
     page = (
         _read_template("hub_index.html")
         .replace("XXTITLEXX", html.escape(title))
         .replace("XXTAGLINEXX", html.escape(tagline))
-        .replace("XXCOLLECTIONLABELXX", collection_label)
+        .replace("XXLOGOXX", _logo(_relative_url(logo, output)) if logo is not None else "")
         .replace("XXPROJECTSXX", "\n".join(entries))
         .replace("XXFOOTERXX", html.escape(footer))
         .replace("XXSOURCELINKXX", source_link)
         .replace("XXSOURCEACTIONXX", source_action)
         .replace("XXNAVSOURCEXX", nav_source)
     )
+    for placeholder, value in copy.items():
+        page = page.replace(placeholder, html.escape(str(value)))
     index_path = output / "index.html"
     index_path.write_text(page, encoding="utf-8")
     (output / _OUTPUT_MARKER).write_text(

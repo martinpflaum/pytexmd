@@ -139,6 +139,13 @@ a:focus-visible, button:focus-visible {
   font-weight: 720;
   letter-spacing: -.02em;
 }
+.pytexmd-hub-logo {
+  width: 1.65rem;
+  height: 1.65rem;
+  margin-inline-end: .45rem;
+  object-fit: contain;
+  vertical-align: middle;
+}
 .top-nav-links { display: flex; align-items: center; gap: 1.35rem; }
 .top-nav-links > a { color: var(--muted); font-size: var(--pytexmd-nav-font-size); font-weight: 550; }
 .top-nav-links > a:hover { color: var(--accent); }
