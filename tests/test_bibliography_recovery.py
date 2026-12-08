@@ -6,7 +6,8 @@ from pathlib import Path
 
 from pybtex.database import parse_file
 
-from app.PytexmdConverter.cli import generate_html
+from pytexmd import process_file
+from pytexmd.sphinx_doc import make_html
 
 
 class BibliographyRecoveryTests(unittest.TestCase):
@@ -29,9 +30,10 @@ class BibliographyRecoveryTests(unittest.TestCase):
             output = root / "output"
             log = io.StringIO()
             with contextlib.redirect_stdout(log):
-                index = generate_html(str(main), str(output))
+                process_file(str(main), str(output))
+                built = make_html(str(output), raise_on_error=True)
 
-            self.assertTrue(index.is_file())
+            self.assertTrue((built / "index.html").is_file())
             self.assertIn("Warning:", log.getvalue())
             self.assertIn("j-INFO-PROC-LETT", log.getvalue())
             self.assertIn("book.bib", log.getvalue())

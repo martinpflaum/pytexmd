@@ -28,21 +28,13 @@ dependencies = [
 Homepage = "https://github.com/yourusername/pytexmd"
 Repository = "https://github.com/yourusername/pytexmd"
 
-[project.optional-dependencies]
-desktop-build = ["pyinstaller>=6.16,<7"]
-
 [project.scripts]
 pytexmd = "pytexmd.cli:main"
-pytexmd-html = "app.PytexmdConverter.cli:main"
-pytexmd-gui = "app.PytexmdConverter.gui:main"
-pytexmd-editor = "app.PytexmdEditor.editor:main"
 pytexmd-hub = "pytexmd.hub_cli:main"
 pytexmd-hub-build = "pytexmd.hub_pipeline:main"
 
 [tool.setuptools.packages.find]
-include = ["pytexmd*", "app*"]
-exclude = ["app.desktop", "app.desktop.*"]
+include = ["pytexmd*"]
 
 [tool.setuptools.package-data]
 pytexmd = ["templates/*.txt", "templates/*.html", "templates/*.css", "templates/*.js", "templates/christmas-*.png", "templates/hub_book_sphinx/*.html"]
-"app.PytexmdEditor" = ["editor_assets/*"]

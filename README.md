@@ -18,13 +18,13 @@ x = 1 \tag{2.4}
 
 The theorem's optional title, the equation's `\tag`, and the section title are preserved verbatim.
 
-For an existing LaTeX book, use `pytexmd-html --latex-numbering` to carry common section, theorem, equation, figure, and table counters into MyST before splitting it into pages. This mode handles shared theorem counters, `\numberwithin`, appendix prefixes, counter adjustments, and explicit equation tags; it does not run arbitrary TeX counter code. Pass the same option to the HTML CLI when running it as `python -m app.PytexmdConverter.cli`.
+For an existing LaTeX book, pass `latex_numbering=True` to `pytexmd.process_file` to carry common section, theorem, equation, figure, and table counters into MyST before splitting it into pages. This mode handles shared theorem counters, `\numberwithin`, appendix prefixes, counter adjustments, and explicit equation tags; it does not run arbitrary TeX counter code.
 
 ## External References
 
 For `\externaldocument[prefix-]{chapter}`, PyTeXmd reads literal `\newlabel` numbers from `chapter.aux` alongside the input file when available. It does not execute TeX or infer numbers from source. An explicit HTTP(S) URL in `\externaldocument[prefix-]{chapter}[https://example.org/chapter.pdf]` is linked only when the auxiliary record also contains a hyperref anchor. Without a usable URL, the imported number is displayed as plain text. Local labels take precedence.
 
-Projects with a published identifier index can opt in to links using `--external-label-file` (UTF-8 CSV rows `identifier,full-label`, with `#` comments) and `--external-url-template` (HTTP(S), containing exactly one `{id}`). For example, the Stacks Project checkout provides `tags/tags`; pass `--external-label-file path/to/tags/tags --external-url-template 'https://stacks.math.columbia.edu/tag/{id}'`. These links display the identifier as `Tag ...` unless an auxiliary number is available. Duplicate labels and unsupported auxiliary records are not guessed. References without usable metadata remain unresolved.
+Projects with a published identifier index can opt in to links by passing `external_label_file` to `pytexmd.process_file` (UTF-8 CSV rows `identifier,full-label`, with `#` comments) and `external_url_template` (HTTP(S), containing exactly one `{id}`). For example, the Stacks Project checkout provides `tags/tags`; pass that file and the URL template `https://stacks.math.columbia.edu/tag/{id}`. These links display the identifier as `Tag ...` unless an auxiliary number is available. Duplicate labels and unsupported auxiliary records are not guessed. References without usable metadata remain unresolved.
 
 ## Documentation
 
@@ -46,44 +46,33 @@ TikZ image generation also requires external TeX tools:
 - Windows: install MiKTeX with TikZ. PyTeXmd detects standard MiKTeX user and
   system installations and can use MiKTeX's `mgs.exe` converter.
 
-The desktop UI uses Tkinter. It is included with standard Windows Python
-installations. On Debian/Ubuntu, install it with `sudo apt install python3-tk`.
-
 ## Windows And Linux Compatibility
 
-PyTeXmd, PytexmdConverter, and PytexmdEditor use canonical absolute filesystem
+PyTeXmd uses canonical absolute filesystem
 paths internally and POSIX document paths for Sphinx navigation and browser
 URLs. Project paths may contain spaces or Unicode and may be supplied with `~`
-on Linux. Editor projects can be opened by selecting the project root,
-`source/`, or `build/html/`; roots named `source` or `html` are supported.
+on Linux.
 
 - Windows: standard MiKTeX user/system locations and Ghostscript/MiKTeX
   converters are detected in addition to normal `PATH` lookup.
 - Linux: TeX Live, Ghostscript, `pdf2svg`, and Netpbm tools are discovered from
-  `PATH`. Tk applications require a graphical display and the distribution's
-  Tkinter package.
-- Headless systems can use `pytexmd-html` and `pytexmd-editor PROJECT
-  --no-browser` without starting the converter GUI.
+  `PATH`.
 
 GitHub Actions runs the test suite and distribution build on Windows and Ubuntu
 with Python 3.11 and 3.13. Generated section filenames avoid Windows device
 names, while metadata and bibliography filenames are emitted as safe Python
 literals in Sphinx configuration.
 
-## Python Usage Example
+## Build a Sphinx website
 
-Generate a complete Furo HTML site from a LaTeX entry file with the application:
-
-```bash
-pytexmd-html path/to/main.tex output/site --depth 3 --project-name "My Project" --author "Author" --version "1.0" --open
-```
-
-If pytexmd is not installed, you can run the converter directly from the
-repository root without installing the package:
+Convert a LaTeX entry file and build the generated project with Sphinx.
 
 ```bash
-python -m app.PytexmdConverter.cli path/to/main.tex output/site --depth 3 --project-name "My Project"
+pytexmd path/to/main.tex output/site --depth 3 --project_name "My Project"
+sphinx-build -M html output/site/source output/site/build
 ```
+
+You can also run the converter with `python -m pytexmd.cli`.
 
 The Markdown and Sphinx sources are written to `output/site/source`. The HTML
 entry point is `output/site/build/html/index.html`. TikZ diagrams are rendered
@@ -206,9 +195,6 @@ are not independently transformed.
 For safety, the output must be empty or a previously generated hub. Preview it
 locally with `python -m http.server --directory path/to/website`.
 
-Use `--hub-url` and `--hub-title` with `pytexmd-html` when generating an
-individual Sphinx site that should link to an existing hub instead.
-
 ### Hub styling for an existing Furo project
 
 Install `pytexmd` in the Sphinx build environment (`pip install pytexmd`) and
@@ -238,9 +224,8 @@ Inkscape PDF+LaTeX figures referenced with `\import{directory}{figure.pdf_tex}`
 or `\input{figure.pdf_tex}` are not compiled by default. A warning and a visible
 placeholder are produced, with a clearly marked companion SVG or PDF if available;
 the companion may omit labels or layers. For trusted projects, opt in with
-`--allow-pdf-tex-compile` on either `pytexmd-html` or `python -m pytexmd.cli`,
-or pass `allow_pdf_tex_compile=True` to `process_file` or `generate_html`.
-The desktop interface does not expose this opt-in.
+`--allow-pdf-tex-compile` on `pytexmd` or pass
+`allow_pdf_tex_compile=True` to `process_file`.
 
 When enabled, overlays are rendered to SVG using `pdflatex`, the
 `standalone`, `graphicx`, `xcolor`, `transparent`, and AMS packages, and
@@ -256,7 +241,7 @@ does not include project-specific macros or packages.
 diagrams execute TeX. Only process trusted projects. `-no-shell-escape` and
 the temporary working directory are not a sandbox: TeX can read and write files
 accessible to the current user, and the subprocess inherits the environment.
-The Python API, CLI, and graphical interfaces do not provide isolation from
+The Python API and CLI do not provide isolation from
 untrusted input; use an external sandbox if isolation is required.
 
 Ordinary PDF graphics are also converted to SVG with `pdftocairo`, using the
@@ -264,30 +249,7 @@ first page unless `\includegraphics[page=N]{...}` selects another. If conversion
 fails, PyTeXmd warns and keeps the PDF reference, which browsers may not display
 as an inline image.
 
-For the desktop interface, run:
-
-```bash
-pytexmd-gui
-```
-
-If pytexmd is not installed, you can start the desktop interface directly from
-the repository root without installing the package:
-
-```bash
-python -m app.PytexmdConverter.gui
-```
-
-Choose the main `.tex` file and output folder, enter the project metadata, and
-select **Generate HTML**. The interface shows live build output and can open the
-completed site automatically.
-
-### Detected Project Files
-
-After an entry file is selected, PytexmdConverter scans it in the background and
-lists every detected file in the **Detected project files** tab. The table shows
-the file category, canonical absolute path, and exact detection mechanism. The
-converter switches to this tab automatically when scanning completes so missing
-dependencies and name collisions are immediately visible.
+### Project Files
 
 PyTeXmd recursively inventories these extensions below the entry file's folder:
 
@@ -302,103 +264,12 @@ entry file's folder. If an input resolves outside that folder, bibliography file
 beside that external input are also scanned recursively. The converter reports
 unresolved inputs and bare-filename collisions.
 
-Hover over or select the **?** beside **LaTeX entry file** for the external-folder
-rule and an example such as `\input{../shared/chapter}`. External folders are not
-configured as a separate search path: they become available when an exact input
-path resolves from the main entry file's folder.
-
 The inventory is intentionally broader than the files consumed downstream. For
 example, images and style files appear because the loader recognizes them, but
 they are not currently copied merely because they were found. Commands such as
 `\include`, `\includegraphics`, `\bibliography`, and `\addbibresource` are not
 parsed as dependency declarations; matching files can still appear because of
 the recursive extension scan.
-
-## Project Editor
-
-`PytexmdConverter` includes an **Open in PytexmdEditor** button. It becomes
-available after the Sphinx project has been generated. You can also launch the
-editor directly:
-
-```bash
-pytexmd-editor path/to/output/site
-```
-
-If the path is omitted, PytexmdEditor opens a native folder chooser:
-
-```bash
-pytexmd-editor
-```
-
-If pytexmd is not installed, you can launch the editor directly from the
-repository root without installing the package:
-
-```bash
-python -m app.PytexmdEditor.editor path/to/output/site
-```
-
-The editor opens locally in your browser and provides a page navigator, editable
-Sphinx preview, contextual inspector, and build log. It can
-round-trip these visual changes back to Markdown:
-
-- section headings, rubrics, and standalone paragraphs
-- theorem, definition, and proposition titles
-- complete paragraph, proof, theorem, and custom admonition blocks
-- displayed LaTeX equations, including labels and tags
-- TikZ source and image sizing through the directive's `:xscale:` option
-- complete bullet, numbered, custom-label, and definition lists
-
-PyTeXmd converts `\para`, proofs, built-in theorems, and custom theorem types to
-non-collapsible MyST `{admonition}` directives. Semantic classes distinguish the
-block type, `:name:` creates link targets, and standard `{ref}` roles provide
-cross-references. Both a whole block and its individual leaf content are editable;
-the editor prevents overlapping edits from being saved together.
-
-The inspector has **General** and **Raw** tabs. General presents contextual fields
-for titles, custom-admonition colors, structured lists, TikZ source and scale, and
-displayed equation numbers using `\tag{...}`. Raw provides a large
-syntax-highlighted editor for the exact selected MyST block. Clicking the page
-background opens the complete page source in Raw. Raw edits are staged as they
-are typed, with visual line breaks preserved.
-
-Pages can be created and reordered by dragging sibling entries. Right-clicking
-opens an in-app menu for copy, cut, positional paste, and deletion; paste remains
-disabled until a page is in the editor clipboard. The index and references pages
-are protected. Navigation changes create backups and trigger a Sphinx rebuild.
-
-Inspector and direct preview edits are staged by their associated Markdown page.
-The toolbar's **Save** button and `Ctrl+S` write all staged pages, while
-**Rebuild** saves all staged pages and then rebuilds the site once. The button is
-shown as **Rebuild \*** until all changes have been included in a successful build.
-
-Lists use dedicated controls rather than a single raw-text field. Bullet and
-normal enumeration items can be added, removed, and edited, while custom
-enumerations expose every item label and multiline body. Whole admonitions
-offer an **Add child element** control for nested paragraphs, lists, custom
-enumerations, equations, proofs, theorems, and custom admonitions. Nested
-objects can also be selected and edited independently in the preview; the
-inspector shows their nesting depth and provides a shortcut through parent
-elements up to the whole-page source.
-The inspector exposes the admonition title and a persistent theme-color preset
-(default, blue, green, amber, red, or purple) as structured fields.
-Clicking an admonition body selects the complete block and its structured title
-and color controls. Clicking the rendered title instead makes the title
-directly editable in place; use Save, Rebuild, or `Ctrl+S` to persist the edit.
-
-Generated HTML remains a build artifact: the editor writes changes to the
-corresponding file under `source/`; Rebuild regenerates the HTML rather than
-leaving edits there for the next build to overwrite. Each save creates an
-automatic timestamped backup under `.pytexmd-editor/backups/`. Use the
-inspector's Raw tab for complex inline markup or directive-level edits.
-
-The repository keeps the reusable conversion library in `pytexmd/`. The two
-applications are separated into `app/PytexmdConverter/` and
-`app/PytexmdEditor/`.
-
-The combined **PyTeXmd Desktop** application provides conversion and editing in
-one Tauri window, with a bundled Python runtime. Windows installers and Linux
-Debian/AppImage packages are built by the Desktop installers workflow. See the
-[desktop build and installation guide](app/desktop/README.md).
 
 ### LaTeX filter coverage
 

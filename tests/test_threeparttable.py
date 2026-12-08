@@ -3,7 +3,8 @@ import warnings
 import tempfile
 from pathlib import Path
 
-from app.PytexmdConverter.cli import generate_html
+from pytexmd import process_file
+from pytexmd.sphinx_doc import make_html
 from pytexmd.filter.file_maker import string_to_tree
 from pytexmd.filter.extended import ConversionWarning
 
@@ -66,8 +67,10 @@ Gamma\tnote{$\ast$} & 2
             root = Path(directory)
             entry = root / "main.tex"
             entry.write_text(source, encoding="utf-8")
-            generate_html(str(entry), str(root / "site"))
-            html = (root / "site" / "build" / "html" / "notes.html").read_text(encoding="utf-8")
+            output = root / "site"
+            process_file(str(entry), str(output))
+            built = make_html(str(output), raise_on_error=True)
+            html = (built / "notes.html").read_text(encoding="utf-8")
         self.assertEqual(html.count(r'<sup><span class="math notranslate nohighlight">\(\ast\)</span></sup>'), 2)
         self.assertIn("A <em>note</em>", html)
 

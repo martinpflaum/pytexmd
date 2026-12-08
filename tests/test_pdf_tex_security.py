@@ -58,32 +58,14 @@ class PdfTexSecurityTests(unittest.TestCase):
 
     def test_cli_flags_forward_opt_in(self):
         from pytexmd import cli
-        from app.PytexmdConverter import cli as html_cli
 
-        for module, target in ((cli, "process_file"), (html_cli, "generate_html")):
-            for enabled in (False, True):
-                argv = ["converter", "main.tex", "output"]
-                if enabled:
-                    argv.append("--allow-pdf-tex-compile")
-                with self.subTest(module=module.__name__, enabled=enabled), \
-                        patch.object(sys, "argv", argv), \
-                        patch.object(module, target, return_value=Path("index.html")) as convert:
-                    module.main()
-                    self.assertEqual(convert.call_args.kwargs["allow_pdf_tex_compile"], enabled)
-
-    def test_api_forwards_opt_in(self):
-        from app.PytexmdConverter.cli import generate_html
-
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "main.tex").write_text("", encoding="utf-8")
-            (root / "index.html").write_text("", encoding="utf-8")
-            with patch("app.PytexmdConverter.cli.process_file") as process, \
-                    patch("app.PytexmdConverter.cli.make_html", return_value=root):
-                generate_html(str(root / "main.tex"), str(root / "out"))
-                self.assertIs(process.call_args.kwargs["allow_pdf_tex_compile"], False)
-                generate_html(str(root / "main.tex"), str(root / "out"), allow_pdf_tex_compile=True)
-                self.assertIs(process.call_args.kwargs["allow_pdf_tex_compile"], True)
+        for enabled in (False, True):
+            argv = ["pytexmd", "main.tex", "output"]
+            if enabled:
+                argv.append("--allow-pdf-tex-compile")
+            with self.subTest(enabled=enabled), patch.object(sys, "argv", argv), patch.object(cli, "process_file") as convert:
+                cli.main()
+                self.assertEqual(convert.call_args.kwargs["allow_pdf_tex_compile"], enabled)
 
     def test_process_file_forwards_opt_in(self):
         from pytexmd.core import process_file
