@@ -6,14 +6,74 @@ from pybtex.database import parse_string
 
 from pytexmd.file_loader import load_tex_file
 from pytexmd.core import process_file
+from pytexmd.external_refs import load_pdf_labels
 from pytexmd.filter.bibtex.core import convert_bbl_to_bib
 from pytexmd.filter.file_maker import split_document_to_files, string_to_tree
 
 
 class BookConversionTests(unittest.TestCase):
+    def test_equations_diagrams_figures_and_tables_keep_distinct_counters(self):
+        source = r"""\documentclass{book}
+\begin{document}
+\chapter{Numbers}
+\begin{equation}a=1\label{first}\end{equation}
+\begin{equation}\label{diagram}
+\begin{tikzpicture}\draw (0,0)--(1,1);\end{tikzpicture}
+\end{equation}
+\begin{equation}\tag{D}\label{tagged}
+\begin{tikzpicture}\draw (0,0)--(1,0);\end{tikzpicture}
+\end{equation}
+\begin{align}
+b &= \begin{tikzpicture}\draw (0,0)--(1,1);\end{tikzpicture}\label{row-a}\\
+c &= 3\notag\\
+d &= 4\label{row-b}
+\end{align}
+\begin{figure}\caption{Drawing}\label{fig}\end{figure}
+\begin{longtable}{l}Header\\\end{longtable}
+\begin{table}\caption{Values}\label{tab}\begin{tabular}{c}Value\\\end{tabular}\end{table}
+\begin{longtable}{l}\caption{Long table}\label{long}\\ Value\\\end{longtable}
+See \eqref{tagged}, \eqref{row-b}, \ref{fig}, and \ref{tab}.
+\end{document}"""
+        document = string_to_tree(source, latex_numbering=True)
+        expected = {"first": "1.1", "diagram": "1.2", "tagged": "D",
+                    "row-a": "1.3", "row-b": "1.4", "fig": "1.1", "tab": "1.2", "long": "1.3"}
+        self.assertEqual({key: document.label_registry.names[document.label_registry.targets[key][0]]
+                          for key in expected}, expected)
+        output = document.to_string()
+        for caption in ("{tikz} (1.2)", "{tikz} (D)", "Figure 1.1: Drawing",
+                        "Table 1.2: Values", "Table 1.3: Long table"):
+            self.assertIn(caption, output)
+        self.assertIn(r"\text{(1.3)}", output)
+        self.assertIn(r"\text{(1.4)}", output)
+        self.assertIn("[(D)](#tagged_0), [(1.4)](#row-b_0), [1.1](#fig_0), and [1.2](#tab_0)", output)
+
+    def test_pdf_aux_numbers_override_matching_web_labels(self):
+        source = r"""\documentclass{book}
+\begin{document}
+\chapter{A chapter}\label{chapter}
+\begin{equation}\label{equation}x=1\end{equation}
+See \ref{chapter} and \eqref{equation}.
+\end{document}"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            aux = root / "book.aux"
+            aux.write_text(r"\@input{chapter.aux}" + "\n", encoding="utf-8")
+            (root / "chapter.aux").write_text(
+                r"\newlabel{chapter}{{{X.7}}{42}}" + "\n"
+                + r"\newlabel{equation}{{X.7.3}{43}}" + "\n", encoding="utf-8"
+            )
+            output = string_to_tree(source, latex_numbering=True, pdf_labels=load_pdf_labels(aux)).to_string()
+        self.assertIn("X.7 A chapter", output)
+        self.assertIn(r"\tag{X.7.3}", output)
+        self.assertIn("[X.7](#chapter_0)", output)
+        self.assertIn("[(X.7.3)](#equation_0)", output)
+
     def test_appendix_chapters_are_numbered_and_grouped_outside_the_last_part(self):
         source = r"""\documentclass{book}
 \begin{document}
+\frontmatter
+\chapter{Preface}Before.
+\mainmatter
 \part{Main text}\chapter{Body}Main.
 \appendix
 \chapter{First appendix}\label{app:first}
@@ -28,8 +88,12 @@ class BookConversionTests(unittest.TestCase):
             document = string_to_tree(source, latex_numbering=True)
             split_document_to_files(document, directory, depth=2, include_bibliography=True, project_title="Book")
             toc = (root / "index.md").read_text(encoding="utf-8")
+            self.assertIn(":caption: Front Matter\n\npreface", toc)
+            self.assertIn(":caption: Main Matter\n\nmain_text", toc)
+            self.assertIn("# Preface", (root / "preface.md").read_text(encoding="utf-8"))
+            self.assertIn("# 1 Body", (root / "body.md").read_text(encoding="utf-8"))
             self.assertIn(":caption: Appendices\n\nfirst_appendix\nsecond_appendix", toc)
-            self.assertIn("```\n\n```{toctree}\n:maxdepth: 2\n\nafterword\nreferences", toc)
+            self.assertIn(":caption: Back Matter\n\nafterword\nreferences", toc)
             part = (root / "main_text.md").read_text(encoding="utf-8")
             self.assertNotIn("first_appendix", part)
             self.assertIn("# A First appendix", (root / "first_appendix.md").read_text(encoding="utf-8"))
@@ -65,6 +129,20 @@ class BookConversionTests(unittest.TestCase):
             self.assertIn("\ninfinite_tensor_products\n", chapter)
             section = (root / "infinite_tensor_products.md").read_text(encoding="utf-8")
             self.assertIn("# A.4.1 Infinite tensor products", section)
+
+    def test_appendix_counter_formats_match_the_print_edition(self):
+        source = r"""\documentclass{book}
+\renewcommand\thesection{\arabic{chapter}.\arabic{section}}
+\begin{document}
+\chapter{Body}\section{Details}
+\appendix\chapter{Supplement}\section{Details}
+\end{document}"""
+        output = string_to_tree(
+            source, latex_numbering=True,
+            appendix_counter_formats={"section": r"\thechapter.\arabic{section}"},
+        ).to_string()
+        self.assertIn("1.1 Details", output)
+        self.assertIn("A.1 Details", output)
 
     def test_inline_math_references_in_footnote_definitions(self):
         source = r"""\newtheorem{lemma}{Lemma}[section]
@@ -229,15 +307,32 @@ See \ref{a1dual} and \ref{a2}.\end{document}"""
         source = r"""\newtheorem{theorem}{Theorem}[section]
 \begin{document}\section{Measure theory}\label[section]{sec:measure}
 \begin{theorem}\label[theorem]{thm:measure}Statement.\end{theorem}
-\begin{enumerate}[label=($\sigma$A\arabic*)]
+\begin{enumerate}[label={($\sigma_{\arabic*}$)},ref={A\arabic*}]
 \item\label{ax:one}First axiom.
+\item Second axiom\label{ax:two}.
 \end{enumerate}
-See \ref{thm:measure}, \ref{sec:measure}, and \ref{ax:one}.\end{document}"""
+See \ref{thm:measure}, \ref{sec:measure}, \ref{ax:one}, and \ref{ax:two}.\end{document}"""
         output = string_to_tree(source, latex_numbering=True).to_string()
         self.assertIn("[1.1](#thm:measure_0)", output)
         self.assertIn("[1](#sec:measure_0)", output)
-        self.assertIn(r"[($\sigma$A1)](#ax:one_0)", output)
+        self.assertIn(r"($\sigma_{1}$)", output)
+        self.assertIn("Second axiom.", output)
+        self.assertIn("[A1](#ax:one_0)", output)
+        self.assertIn("[A2](#ax:two_0)", output)
         self.assertNotIn("[theorem]", output)
+
+    def test_nested_enumeration_references_follow_latex_prefixes(self):
+        source = r"""\documentclass{book}
+\begin{document}
+\begin{enumerate}\item One
+\begin{enumerate}\item Two
+\begin{enumerate}\item Three\label{third}
+\begin{enumerate}\item Four\label{fourth}\end{enumerate}
+\end{enumerate}\end{enumerate}\end{enumerate}
+See \ref{third} and \ref{fourth}.
+\end{document}"""
+        output = string_to_tree(source, latex_numbering=True).to_string()
+        self.assertIn("[1(a)i](#third_0) and [1(a)iA](#fourth_0)", output)
 
     def test_depth_formatting_keeps_spaces_outside_emphasis(self):
         output = string_to_tree(

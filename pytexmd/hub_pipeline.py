@@ -156,7 +156,11 @@ def _check_tikz(book_id, html_dir):
 
 def _build_book(book_id, book, hub_version, cache, config_dir, search_entries, resolve_search_paths, *, require_tikz=False):
     book_version = book["version"]
-    versions = [hub_version, book_version]
+    versions = [hub_version, book_version, {
+        "latex_numbering": book.get("latex_numbering", True),
+        "pdf_aux_file": book.get("pdf_aux_file"),
+        "appendix_counter_formats": book.get("appendix_counter_formats", {}),
+    }]
     if search_entries:
         versions.append(search_entries)
     dependencies = book.get("source_dependencies", {})
@@ -190,8 +194,11 @@ def _build_book(book_id, book, hub_version, cache, config_dir, search_entries, r
                 version=str(book_version),
                 depth=book.get("depth", 3),
                 mathjax_macros={**DEFAULT_MATHJAX_MACROS, **book.get("mathjax_macros", {})},
-                latex_numbering=book.get("latex_numbering", False),
+                latex_numbering=book.get("latex_numbering", True),
                 latex_search_paths=search_paths,
+                pdf_aux_file=_checkout_file(checkout, book["pdf_aux_file"], f"{book_id}.pdf_aux_file")
+                if book.get("pdf_aux_file") else None,
+                appendix_counter_formats=book.get("appendix_counter_formats"),
             )
             built = make_html(str(sphinx), raise_on_error=True)
         if not (built / "index.html").is_file() or not (built / "_static").is_dir():
@@ -243,6 +250,18 @@ def build_hub(config_path, output, cache_dir):
                 raise ValueError(f"{book_id}.{field} must be a nonempty string")
         if not isinstance(book.get("mathjax_macros", {}), dict):
             raise ValueError(f"{book_id}.mathjax_macros must be a JSON object")
+        if not isinstance(book.get("latex_numbering", True), bool):
+            raise ValueError(f"{book_id}.latex_numbering must be true or false")
+        if "pdf_aux_file" in book and (not book.get("latex_numbering", True)
+                                       or not isinstance(book["pdf_aux_file"], str)
+                                       or not book["pdf_aux_file"].strip()):
+            raise ValueError(f"{book_id}.pdf_aux_file requires a filename and LaTeX numbering")
+        formats = book.get("appendix_counter_formats", {})
+        if not isinstance(formats, dict) or any(
+            not re.fullmatch(r"[A-Za-z]+", key) or not isinstance(value, str) or not value.strip()
+            for key, value in formats.items()
+        ):
+            raise ValueError(f"{book_id}.appendix_counter_formats must map counters to format strings")
         book_paths[book_id] = _search_entries(book.get("latex_search_paths", []), f"{book_id}.latex_search_paths")
         _source_dependencies(book.get("source_dependencies", {}), f"{book_id}.source_dependencies")
 
@@ -270,7 +289,8 @@ def build_hub(config_path, output, cache_dir):
             if book.get("repository_pdf"):
                 metadata["pdf"] = str(project / "book.pdf")
             projects[book_id] = metadata
-    return generate_hub(inputs, output, config={**hub, "projects": projects}, config_dir=config_path.parent)
+    hub_config = {"dark_diagrams": {"enabled": True}, **hub, "projects": projects}
+    return generate_hub(inputs, output, config=hub_config, config_dir=config_path.parent)
 
 
 def main():

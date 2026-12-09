@@ -46,7 +46,8 @@ SECTION_HIERARCHY = {
 }
 
 def string_to_tree(string: str, *, latex_numbering: bool = False, mathjax_macros=None,
-                   available_citation_keys=None, external_labels=None, graphics_resolver=None) -> core.Document:
+                   available_citation_keys=None, external_labels=None, graphics_resolver=None, pdf_labels=None,
+                   appendix_counter_formats=None) -> core.Document:
     """
     Converts a string to a document tree structure.
 
@@ -135,7 +136,8 @@ def string_to_tree(string: str, *, latex_numbering: bool = False, mathjax_macros
     print("processing finished! now the final file will be created.")
     document._finish_up()
     if latex_numbering:
-        book.BookCounters(original_preamble, document, theorem_searchers).number_document(document)
+        counters = book.BookCounters(original_preamble, document, theorem_searchers, appendix_counter_formats)
+        counters.number_document(document, pdf_labels)
     elements = document.all_childs()
     for _, definition in document.footnotes:
         definition.expand([core.JunkSearcher("{", save_split=False), core.JunkSearcher("}", save_split=False)])
@@ -313,6 +315,13 @@ def split_by_sections(content_string, max_depth=2, *, include_book_headings=Fals
             # Extract full content from DEF_SPLITTER to END marker (includes all markers)
             full_content = content_string[match.start():end_pos + len(end_marker)]
             
+            matter_marker = re.search(core.MATTER_MARKER, content_string[match.end():begin_pos])
+            declared_matter = matter_marker[1] if matter_marker else ""
+            matter = declared_matter
+            if re.match(r"Appendix\s+[A-Z](?:[.:\s]|$)", name):
+                matter = "appendix"
+            elif command == r"\part*" and name.casefold() == "back matter":
+                matter = "backmatter"
             sections.append({
                 'command': command,
                 'name': name,
@@ -321,8 +330,8 @@ def split_by_sections(content_string, max_depth=2, *, include_book_headings=Fals
                 'start_pos': match.start(),
                 'begin_pos': begin_pos,
                 'end_pos': end_pos + len(end_marker),
-                'appendix': core.APPENDIX_HEADING in content_string[match.end():begin_pos]
-                            or bool(re.match(r"Appendix\s+[A-Z](?:[.:\s]|$)", name)),
+                'matter': matter,
+                'declared_matter': declared_matter,
                 'children': [],
                 'child_files': []  # Track children file names
             })
@@ -345,7 +354,11 @@ def split_by_sections(content_string, max_depth=2, *, include_book_headings=Fals
             stack.pop()
         
         # Add to parent's children
-        stack[-1]['children'].append(section)
+        parent = stack[-1]
+        if (parent.get("declared_matter") == section["declared_matter"]
+                and section["matter"] == section["declared_matter"]):
+            section["matter"] = parent["matter"]
+        parent['children'].append(section)
         stack.append(section)
     
     top_level_sections = root['children']
@@ -422,7 +435,7 @@ def _get_inter_and_trailing_content(section):
 
 _MARKED_HEADING = re.compile(
     rf"(?P<marker><!-- {core.SEC_DEF_SPLITTER}(?P<command>\\[a-z]+\*?){core.SEC_DEF_SPLITTER}"
-    rf"[^\n]* -->\n(?:{re.escape(core.APPENDIX_HEADING)}\n)?<!-- {core.SEC_PREFIX_BEGIN}[^\n]* -->"
+    rf"[^\n]* -->\n(?:{core.MATTER_MARKER}\n)?<!-- {core.SEC_PREFIX_BEGIN}[^\n]* -->"
     r"\n+(?:\([^\n]*\)=\n)?)(?P<hashes>#{1,6}) "
 )
 
@@ -508,16 +521,17 @@ def write_section_files(section, output_folder, max_depth, current_depth=0, outp
 
             section['child_files'] = child_files
 
-            entries = [
-                (child.get("appendix", False) and not section.get("appendix", False), filename)
-                for child, filename in zip(section["children"], child_files)
-            ]
-            entries.extend((False, filename) for filename in extra_toc)
-            # Keep LaTeX's numbers and expose appendices as a distinct navigation group.
-            for appendix, group in groupby(entries, key=lambda entry: entry[0]):
+            entries = []
+            for child, child_filename in zip(section["children"], child_files):
+                matter = child.get("matter", "")
+                entries.append(("" if matter == section.get("matter", "") else matter, child_filename))
+            extra_matter = "backmatter" if entries and entries[-1][0] == "backmatter" else ""
+            entries.extend((extra_matter, filename) for filename in extra_toc)
+            # Keep LaTeX's numbers and group each book division in the navigation.
+            for matter, group in groupby(entries, key=lambda entry: entry[0]):
                 f.write("```{toctree}\n:maxdepth: 2\n")
-                if appendix:
-                    f.write(":caption: Appendices\n")
+                if matter in core.MATTER_CAPTIONS:
+                    f.write(f":caption: {core.MATTER_CAPTIONS[matter]}\n")
                 f.write("\n")
                 for _, child_file in group:
                     f.write(f"{child_file}\n")
@@ -695,7 +709,8 @@ def split_document_to_files(document_md, output_folder, depth=2, output_suffix="
 
 def process_string(output_folder: str, string: str, depth=2, output_suffix: str = ".md", verify=True,
                    *, latex_numbering=False, project_title=None, include_bibliography=True,
-                   mathjax_macros=None, available_citation_keys=None, external_labels=None, graphics_resolver=None):
+                   mathjax_macros=None, available_citation_keys=None, external_labels=None, graphics_resolver=None, pdf_labels=None,
+                   appendix_counter_formats=None):
     """
     Processes a LaTeX string and writes the document to hierarchical MyST files.
     
@@ -730,7 +745,8 @@ def process_string(output_folder: str, string: str, depth=2, output_suffix: str 
     # Convert LaTeX to document tree
     document = string_to_tree(string, latex_numbering=latex_numbering, mathjax_macros=mathjax_macros,
                               available_citation_keys=available_citation_keys, external_labels=external_labels,
-                              graphics_resolver=graphics_resolver)
+                              graphics_resolver=graphics_resolver, pdf_labels=pdf_labels,
+                              appendix_counter_formats=appendix_counter_formats)
     
     # Split document into hierarchical files with verification
     structure = split_document_to_files(

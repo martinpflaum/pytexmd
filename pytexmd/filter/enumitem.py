@@ -232,10 +232,11 @@ def parse_label_pattern(pattern: str, counter_value: int) -> str:
     ]
     
     formatting_commands.append(r"\sf")
-    for cmd in formatting_commands:
-        result = result.replace(cmd, '')
-    
-    result = result.replace('{', '').replace('}', '')
+    formatting = re.compile("|".join(map(re.escape, formatting_commands)) + r"(?![A-Za-z])")
+    pieces = re.split(r'(?<!\\)(\$[^$]+\$)', result)
+    for index in range(0, len(pieces), 2):
+        pieces[index] = formatting.sub("", pieces[index]).replace('{', '').replace('}', '')
+    result = ''.join(pieces)
     counter_patterns = {
         '\\arabic*': str(counter_value),
         '\\roman*': to_roman_lower(counter_value),
@@ -307,8 +308,10 @@ class EnumerationItem(Element):
             self.enum_item = enum_item
 
         self.label = None
-        if modifiable_content.startswith("\\label"):
-            label,modifiable_content = split_on_first_brace(modifiable_content[len("\\label"):],"{" ,"}")
+        self.additional_targets = []
+        label_prefix = re.match(r"\\label\s*(?:\[[^\]]*\]\s*)?(?=\{)", modifiable_content)
+        if label_prefix:
+            label, modifiable_content = split_on_first_brace(modifiable_content[label_prefix.end():])
             self.label = label_call(label, LabelType.ENUMERATION_ITEM,
                                     rename=self.enum_item.strip(), owner=parent)
         self.children = [Undefined(self.enum_item.strip(), self), Undefined(modifiable_content, self)]
@@ -317,6 +320,8 @@ class EnumerationItem(Element):
         out = "\n\n"
         if self.label is not None:
             out += "(" + self.label + ")=\n"
+        for target in self.additional_targets:
+            out += f"({target})=\n"
         term = self.children[0].to_string().strip()
         if re.fullmatch(r"\d+[.)]", term):
             term = term[:-1] + "\\" + term[-1]
@@ -398,9 +403,11 @@ class Enumeration(Element):
             True
         """
         super().__init__(modifiable_content,parent)
+        self.fence = ":::"
         self.current_index = start
         self.label_part = label_part
         self.custom_label = label_part is not None
+        self.ref_pattern = None
     
     def generate_enum_item(self) -> str:
         if self.label_part is not None:
@@ -424,7 +431,13 @@ class Enumeration(Element):
             True
         """
         items = [child.to_string().strip() for child in self.children]
-        return "\n\n" + "\n\n".join(item for item in items if item) + "\n\n"
+        body = "\n\n".join(item for item in items if item)
+        return f"\n\n{self.fence}{{container}} pytexmd-enumeration\n\n{body}\n\n{self.fence}\n\n"
+
+    def _after_finish_up(self):
+        self.fence = ":" * max(3, self._max_child_colon_count + 1)
+        if self.parent is not None:
+            self.parent._propagate_colon_count(len(self.fence))
     
     @staticmethod
     def position(string: str) -> int:
@@ -489,12 +502,9 @@ class Enumeration(Element):
                           'i': r'\roman*', 'I': r'\Roman*'}
                 label_part = re.sub(r'[aAiI1]', lambda match: styles[match.group()], short)
 
-            if "start" in _content:
-                start_str = _content.split("start")[1].split("=")[1].strip().split(",")[0].strip()
-                try:
-                    start = int(start_str)
-                except:
-                    start = 1
+            start_option = re.search(r"(?:^|,)\s*start\s*=\s*([+-]?\d+)\s*(?=,|$)", _content)
+            if start_option:
+                start = int(start_option[1])
 
         parent_depth = 0
         ancestor = parent
@@ -517,7 +527,6 @@ class Enumeration(Element):
         if definition:
             label_part, content = split_on_first_brace(content[definition.end():])
             label_part = re.sub(r"\\(arabic|alph|Alph|roman|Roman)\{" + counter + r"\}", r"\\\1*", label_part)
-            custom_label = True
         adjustment = re.compile(r"\s*\\(setcounter|addtocounter)\{" + counter + r"\}\{(-?\d+)\}")
         while counter_match := adjustment.match(content):
             value = int(counter_match[2])
@@ -526,6 +535,11 @@ class Enumeration(Element):
 
         elem_out = Enumeration(content,parent,start,label_part)
         elem_out.custom_label = custom_label
+        ref_match = re.search(r"(?:^|,)\s*ref\s*=\s*", list_options)
+        if ref_match:
+            ref_value = list_options[ref_match.end():]
+            elem_out.ref_pattern = (split_on_first_brace(ref_value)[0] if ref_value.startswith("{")
+                                    else ref_value.split(",", 1)[0].strip())
         elem_out.expand([EnumerationItem])
         if document is not None:
             document.enumeration_next_values[series_key] = elem_out.current_index

@@ -393,7 +393,10 @@ def _annotate_dark_diagrams(
         tag = match.group(0)
         attributes = _img_attributes(tag)
         original_src = attributes.get("src", "")
-        if html.unescape(attributes.get("alt", "")) != "Figure made with TikZ" and "/tikz-" not in html.unescape(original_src):
+        path = html.unescape(original_src).partition("?")[0].partition("#")[0]
+        if (html.unescape(attributes.get("alt", "")) != "Figure made with TikZ"
+                and not Path(path).name.startswith("tikz-")
+                and not path.lower().endswith(".svg")):
             return tag
         dark_src = None
         if original_src:

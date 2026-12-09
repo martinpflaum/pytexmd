@@ -171,9 +171,15 @@ For includes such as `\input{../Companion/sections/example}`, set the book's
 Each key names a directory beside the book checkout. Each dependency also
 accepts an optional `ref`.
 
-Set `"latex_numbering": true` on a book to preserve its LaTeX section
-numbers. Chapters following `\appendix` appear in an Appendices group
-in the table of contents, with their own lettered numbering.
+Hub builds preserve LaTeX numbering by default. Book divisions declared with
+`\frontmatter`, `\mainmatter`, `\appendix`, or `\backmatter` get separate
+table-of-contents groups. For print builds that use custom numbering, set
+`pdf_aux_file` to the matching LaTeX build's auxiliary file path in the book
+checkout. The converter reads literal label numbers from that file without
+executing TeX. Unlabeled items still use the converter's counter rules.
+`appendix_counter_formats` can override counter formats at `\appendix` when the
+published PDF uses a different appendix convention from the repository source.
+The pipeline also enables dark diagram variants by default.
 
 Hub branding supports `logo`, `stylesheet`, `title`, `tagline`, `footer`,
 `source_url`, `source_label`, `hero_mark`, `hero_eyebrow`, `browse_label`,
@@ -211,10 +217,10 @@ per-project subject, description, author, URL slug, order, and PDF:
 Project keys are the Sphinx project directory names. Relative PDF paths are
 resolved from the JSON file. Missing PDFs produce a warning and are omitted.
 
-`dark_diagrams` is optional and disabled by default. When enabled, the hub
-creates `NAME.dark.png` or `NAME.dark.svg` beside copied TikZ PNG/SVG images
-(images whose alt text is `Figure made with TikZ` or whose source path contains
-`/tikz-`). Originals remain unchanged. The transform converts sRGB to OKLCH,
+`dark_diagrams` is optional and defaults to disabled when assembling a hub
+directly from already-built sites. When enabled, the hub creates
+`NAME.dark.png` or `NAME.dark.svg` beside copied TikZ images and local SVG
+illustrations. Originals remain unchanged. The transform converts sRGB to OKLCH,
 inverts lightness, preserves hue, multiplies chroma by `chroma` (default
 `1.35`), and preserves alpha; colors outside the sRGB gamut are clipped. With
 `default_mode: "dark"` (the default), dark variants are selected automatically

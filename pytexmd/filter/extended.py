@@ -469,16 +469,36 @@ def protect_literals(source, render=True):
 
 
 class DiagramMath(core.RawText):
-    def __init__(self, content, parent, targets, numberable):
+    def __init__(self, content, parent, targets, numberable, explicit_tag="", tag_starred=False):
         super().__init__(content, parent)
         self.targets = targets
         self.numberable = numberable
-        self.number = ""
+        self.explicit_tag = explicit_tag
+        self.tag_starred = tag_starred
+        self.number = explicit_tag
+        self.rows = []
+
+    def apply_numbers(self, step, printed_number):
+        labels = core.labels_for(self).names
+        if self.rows:
+            for index, (targets, numbered, tag, starred) in enumerate(self.rows):
+                number = tag or (printed_number(step(), targets) if numbered else "")
+                if number:
+                    for target in targets:
+                        labels[target] = number
+                mark = number if starred else f"({number})"
+                decoration = rf"\qquad\text{{{mark}}}" if number else ""
+                self.text = self.text.replace(f"PYTEXMDDIAGRAMROWN{index}END", decoration, 1)
+        elif self.numberable and not self.explicit_tag:
+            self.number = printed_number(step(), self.targets)
+            for target in self.targets:
+                labels[target] = self.number
 
     def to_string(self):
         if self.number:
-            return self.text.replace("```{tikz}", f"```{{tikz}} ({self.number})", 1)
-        return self.text
+            caption = self.number if self.tag_starred else f"({self.number})"
+            return self.text.replace("```{tikz}", f"```{{tikz}} {caption}", 1)
+        return re.sub(r"PYTEXMDDIAGRAMROWN\d+END", "", self.text) if self.rows else self.text
 
 
 class DiagramMathSearcher(core.Searcher):
@@ -512,23 +532,42 @@ class DiagramMathSearcher(core.Searcher):
         return result[0].start() if result else -1
 
     def split_and_create(self, string, parent):
+        from .equations import _equation_rows, _handwritten_tag
+
         match, body, tokens = self.match(string)
-        latex = self.label_pattern.sub("", body).strip()
-        numberable = (
-            parent.search_class(core.Document).latex_numbering
-            and match["env"] in {"equation", "align", "gather", "multline"}
-            and not re.search(r"\\(?:nonumber|notag)\b", latex)
-        )
-        target_type = core.LabelType.EQ if numberable else core.LabelType.FLOAT
-        targets = [core.label_call(label.strip(), target_type, "diagram" if not numberable else "", owner=parent)
-                   for label in self.label_pattern.findall(body)]
+        env = (match["env"] or "").rstrip("*")
+        auto_number = parent.search_class(core.Document).latex_numbering and match["env"] in {
+            "equation", "align", "gather", "multline",
+        }
+        source_rows = _equation_rows(body) if env in {"align", "gather"} else [(body, "")]
+        multirow = len(source_rows) > 1 and auto_number
+        rows = []
+        targets = []
+        parts = []
+        if not multirow:
+            source_rows = [(body, "")]
+        for index, (raw, separator) in enumerate(source_rows):
+            latex = self.label_pattern.sub("", raw).strip()
+            tag = _handwritten_tag(latex)
+            starred = bool(re.search(r"\\tag\*", latex))
+            numbered = auto_number and bool(latex) and not re.search(r"\\(?:nonumber|notag)\b", latex)
+            target_type = core.LabelType.EQ if numbered or tag else core.LabelType.FLOAT
+            row_targets = [
+                core.label_call(label.strip(), target_type, tag or ("diagram" if not numbered else ""), owner=parent)
+                for label in self.label_pattern.findall(raw)
+            ]
+            targets.extend(row_targets)
+            rows.append((row_targets, numbered, tag, starred))
+            latex = re.sub(r"\\(?:nonumber|notag)\b|\\tag\*?\s*\{[^{}]*\}", "", latex).strip()
+            if multirow:
+                latex += f"PYTEXMDDIAGRAMROWN{index}END"
+            parts.append(latex + separator)
+        latex = "".join(parts)
         if latex in tokens:
             rendered = self.literals[latex]
         else:
-            env = (match["env"] or "").rstrip("*")
             for token in tokens:
                 latex = latex.replace(token, self.literals.drawings[token])
-            latex = re.sub(r"\\(?:nonumber|notag)\b|\\tag\*?\{[^{}]*\}", "", latex)
             if env in {"align", "gather", "multline"} or r"\\" in self.token_pattern.sub("", body):
                 inner = "aligned" if env == "align" or "&" in self.token_pattern.sub("", body) else "gathered"
                 latex = rf"\begin{{{inner}}}" + latex + rf"\end{{{inner}}}"
@@ -539,7 +578,12 @@ class DiagramMathSearcher(core.Searcher):
                         + r"\begin{tikzpicture}\node[inner sep=0pt]{$\displaystyle " + latex
                         + r"$};\end{tikzpicture}" + "\n```\n\n")
         anchors = "".join(f"\n({target})=\n" for target in targets)
-        return string[:match.start()], DiagramMath(anchors + rendered, parent, targets, numberable), string[match.end():]
+        _, numbered, tag, starred = rows[0]
+        diagram = DiagramMath(anchors + rendered, parent, targets, numbered,
+                              "" if multirow else tag, starred)
+        if multirow:
+            diagram.rows = rows
+        return string[:match.start()], diagram, string[match.end():]
 
 
 class LiteralSearcher(core.Searcher):

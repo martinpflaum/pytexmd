@@ -120,11 +120,19 @@ class FloatLabelSearcher(Searcher):
 
     def split_and_create(self, string, parent):
         from .core import RawText
+        from .enumitem import EnumerationItem
+        from .tables import Table
         from .text import ParaElement, TheoremElement
 
         pre, rest = string.split(r"\label", 1)
         label, post = split_on_first_brace(rest)
-        owner = parent.search_class(FloatElement)
+        owner = parent.search_on_func(lambda node: isinstance(node, FloatElement)
+                                      or isinstance(node, Table) and node.longtable)
+        item = parent.search_class(EnumerationItem)
+        if owner is None and item is not None:
+            target = label_call(label.strip(), LabelType.ENUMERATION_ITEM, item.enum_item.strip(), owner=parent)
+            item.additional_targets.append(target)
+            return pre, FloatLabel(parent, target, None, emit_anchor=False), post
         statement = parent.search_on_func(lambda node: isinstance(node, (ParaElement, TheoremElement)))
         if owner is None and statement is not None:
             target = label_call(label, LabelType.SECTION_LIKE, owner=parent)
@@ -132,7 +140,7 @@ class FloatLabelSearcher(Searcher):
             if parent.search_class(Document).latex_numbering:
                 return pre, FloatLabel(parent, target, owner, emit_anchor=False), post
             return pre, RawText("", parent), post
-        title = owner.kind if owner is not None else "reference"
+        title = owner.kind if isinstance(owner, FloatElement) else "table" if owner is not None else "reference"
         target = label_call(label, LabelType.FLOAT, title, owner=parent)
         parent.search_class(Document).label_owners[target] = owner
         return pre, FloatLabel(parent, target, owner), post

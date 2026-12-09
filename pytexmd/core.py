@@ -68,6 +68,8 @@ def process_file(
     *,
     latex_numbering: bool = False,
     external_label_file=None,
+    pdf_aux_file=None,
+    appendix_counter_formats=None,
     external_url_template=None,
     allow_pdf_tex_compile: bool = False,
     latex_search_paths=(),
@@ -82,6 +84,7 @@ def process_file(
         depth (int, optional): Depth for processing sections. Defaults to 3.
         output_suffix (str, optional): Suffix for output files. Defaults to ".md".
         mathjax_macros (dict, optional): MathJax macro definitions for conf.py.
+        pdf_aux_file: Auxiliary file from the matching PDF build, used with LaTeX numbering.
         allow_pdf_tex_compile (bool): Compile PDF+LaTeX overlays with TeX. Only
             enable for trusted projects; TeX is not sandboxed. Defaults to False.
         latex_search_paths: Ordered fallback directories for includes and named bibliographies.
@@ -94,7 +97,8 @@ def process_file(
     """
     latex_content = load_tex_file(input_file, exclude_directories=(output_folder,), search_paths=latex_search_paths)
     file_string = latex_content.content
-    from .external_refs import load_external_labels
+    from .external_refs import load_external_labels, load_pdf_labels
+    pdf_labels = load_pdf_labels(pdf_aux_file) if pdf_aux_file is not None else None
     external_labels = load_external_labels(file_string, input_file, external_label_file, external_url_template)
     create_sphinx_documentation(output_folder,project_name,author,version)
     source_folder = os.path.join(output_folder, "source")
@@ -168,7 +172,8 @@ def process_file(
         available_citation_keys=citation_keys,
         graphics_resolver=lambda content: copy_graphics(
             content, input_file, source_folder, latex_content.image_files),
-        external_labels=external_labels,
+        external_labels=external_labels, pdf_labels=pdf_labels,
+        appendix_counter_formats=appendix_counter_formats,
     )
     if output_suffix == ".md":
         _update_generated_pages(output_folder, sections, bool(copied_bib_names))

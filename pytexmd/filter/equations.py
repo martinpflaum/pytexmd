@@ -361,7 +361,7 @@ class DefaultEquation(Element):
             print("this label is going to be overwritten:", self.label, "new:", label)
         self.label = label.strip()
 
-    def apply_numbers(self, step):
+    def apply_numbers(self, step, printed_number):
         rows = (_equation_rows(self.equation_source)
                 if self.row_environment else [(self.equation_source, "")])
         labels = iter(node.label for node in self.all_childs() if isinstance(node, EquationLabel))
@@ -370,9 +370,11 @@ class DefaultEquation(Element):
             explicit = _handwritten_tag(row)
             suppressed = _re.search(r"\\(?:nonumber|notag)\b", row)
             tag = explicit or (step() if (row.strip() or not self.row_environment) and not suppressed else "")
+            targets = [next(labels, None) for _ in _re.finditer(r"\\label\s*\{", row)]
+            if tag and not explicit:
+                tag = printed_number(tag, targets)
             tags.append(tag if not explicit else "")
-            for _ in _re.finditer(r"\\label\s*\{", row):
-                label = next(labels, None)
+            for label in targets:
                 if label and tag:
                     labels_for(self).names[label] = tag
         self.tags = tags

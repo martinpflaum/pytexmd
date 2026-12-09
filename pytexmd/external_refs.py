@@ -7,6 +7,42 @@ from urllib.parse import quote, urlsplit
 from .filter.extended import argument, optional
 
 
+def load_pdf_labels(aux_file):
+    """Read printable reference numbers from a matching LaTeX build."""
+    numbers = {}
+    pending = [Path(aux_file).resolve()]
+    root = pending[0].parent
+    seen = set()
+    while pending:
+        path = pending.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        for line in path.read_text(encoding="utf-8").splitlines():
+            record = re.match(r"\s*\\(newlabel|@input)\s*(?=\{)", line)
+            if not record:
+                continue
+            try:
+                key, tail = argument(line[record.end():])
+                if record[1] == "@input":
+                    include = (root / key).resolve()
+                    if include.is_relative_to(root) and include.suffix == ".aux":
+                        pending.append(include)
+                    continue
+                fields, _ = argument(tail)
+                number, _ = argument(fields)
+                while number.startswith("{"):
+                    inner, remainder = argument(number)
+                    if remainder.strip():
+                        break
+                    number = inner.strip()
+            except ValueError:
+                continue
+            if not key.endswith("@cref") and re.fullmatch(r"[\w.():+\-]+", number):
+                numbers[key] = number
+    return numbers
+
+
 def safe_url(url):
     try:
         parts = urlsplit(url)
