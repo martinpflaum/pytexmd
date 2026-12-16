@@ -12,6 +12,7 @@ def sphinx_theme_assets():
             "pytexmd-hide-outline.css", "pytexmd-lists.css", "pytexmd-lists.js",
         )),
         *THEME_FILES.glob("christmas-*"),
+        *THEME_FILES.glob("season-*.png"),
     )
 
 

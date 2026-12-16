@@ -21,6 +21,7 @@
 .pytexmd-table td { padding: .35em .7em; vertical-align: top; }
 
 body[data-pytexmd-season="winter"] {
+  --season-scene: url("season-winter.png");
   --season-paper: #fbf3e7;
   --season-panel: #f0dfc8;
   --season-link: #844336;
@@ -28,6 +29,7 @@ body[data-pytexmd-season="winter"] {
 }
 
 body[data-pytexmd-season="spring"] {
+  --season-scene: url("season-spring.png");
   --season-paper: #fdf6e5;
   --season-panel: #eee8cf;
   --season-link: #596035;
@@ -35,6 +37,7 @@ body[data-pytexmd-season="spring"] {
 }
 
 body[data-pytexmd-season="summer"] {
+  --season-scene: url("season-summer.png");
   --season-paper: #fff3da;
   --season-panel: #f6e1ba;
   --season-link: #815018;
@@ -42,6 +45,7 @@ body[data-pytexmd-season="summer"] {
 }
 
 body[data-pytexmd-season="fall"] {
+  --season-scene: url("season-fall.png");
   --season-paper: #fbecda;
   --season-panel: #efd6b9;
   --season-link: #884121;
@@ -71,4 +75,24 @@ body:is([data-pytexmd-season="winter"], [data-pytexmd-season="spring"],
 
 body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .content :is(h1, h2, h3, h4) {
   color: var(--season-heading);
+}
+
+@media screen {
+  body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) > .page {
+    min-height: 100dvh;
+  }
+
+  body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .page > .main {
+    flex-wrap: wrap;
+    align-content: space-between;
+  }
+
+  body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .page > .main::after {
+    content: "";
+    display: block;
+    flex: 0 0 100%;
+    aspect-ratio: 2.5;
+    background: var(--season-scene) center bottom / 100% auto no-repeat;
+    pointer-events: none;
+  }
 }
