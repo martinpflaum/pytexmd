@@ -557,6 +557,7 @@ def generate_hub(
     static.mkdir(parents=True, exist_ok=True)
     for css in ("hub.css", "hub-book.css"):
         (static / css).write_text(_read_template(css) + "\n" + custom_css, encoding="utf-8")
+    shutil.copyfile(_TEMPLATE_DIR / "pytexmd-reading.css", static / "pytexmd-reading.css")
     logo = None
     if logo_source is not None:
         logo = static / f"hub-logo{logo_source.suffix.lower()}"

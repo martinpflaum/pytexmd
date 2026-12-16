@@ -189,8 +189,9 @@ class DarkDiagramHubTests(unittest.TestCase):
         self.assertIn("showNavigation();", script)
 
         css = (templates / "hub-book.css").read_text(encoding="utf-8")
-        self.assertIn("height: auto;", css)
-        self.assertIn("min-height: 100%;", css)
+        reading_css = (templates / "pytexmd-reading.css").read_text(encoding="utf-8")
+        self.assertIn("height: auto;", reading_css)
+        self.assertIn("min-height: 100%;", reading_css)
         self.assertIn("transform: translateY(0);", css)
         self.assertIn("transition: transform 180ms ease;", css)
         self.assertIn('.pytexmd-hub-nav[data-nav-hidden="true"]', css)

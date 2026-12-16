@@ -1,19 +1,23 @@
 API reference
 =============
 .. toctree::
-   :maxdepth: 4
+   :maxdepth: 1
 
-   pytexmd.filter
+   LaTeX conversion filters <pytexmd.filter>
 
-Cli
-------------------
+.. contents:: On this page
+   :local:
+   :depth: 1
+
+Command-line interface
+----------------------
 
 .. automodule:: pytexmd.cli
    :members:
    :undoc-members:
    :show-inheritance:
 
-Core
+Conversion API
 -------------------
 
 .. automodule:: pytexmd.core
@@ -21,7 +25,7 @@ Core
    :undoc-members:
    :show-inheritance:
 
-File Loader
+LaTeX source loader
 ---------------------------
 
 .. automodule:: pytexmd.file_loader
@@ -32,7 +36,7 @@ File Loader
 
 .. autoclass:: pytexmd.file_loader.LatexFile
 
-Sphinx Doc
+Sphinx project and theme
 --------------------------
 
 .. automodule:: pytexmd.sphinx_doc

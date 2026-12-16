@@ -1,3 +1,4 @@
+@import url("pytexmd-reading.css");
 @import url("christmas-theme.css");
 @import url("pytexmd-lists.css");
 
@@ -54,6 +55,11 @@ body[data-pytexmd-season="fall"] {
 body:is([data-pytexmd-season="winter"], [data-pytexmd-season="spring"],
         [data-pytexmd-season="summer"], [data-pytexmd-season="fall"]) {
   color-scheme: light;
+  --hub-paper: var(--season-paper);
+  --hub-card: var(--season-paper);
+  --hub-secondary: var(--season-panel);
+  --hub-line: #b19777;
+  --hub-accent-bright: var(--season-link);
   --color-background-primary: var(--season-paper);
   --color-background-secondary: var(--season-panel);
   --color-background-hover: var(--season-panel);

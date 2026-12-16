@@ -113,6 +113,9 @@ def create_config_file(
             .replace("XXTIKZSOURCEPREAMBLEXX", repr(tikz_source_preamble))
             .replace("XXTIKZSOURCESIZEXX", repr(tikz_source_size))
             .replace("XXTIKZADDITIONALFILESXX", repr(tikz_additional_files or []))
+            .replace("XXREADINGTHEMEXX", "\n".join(
+                f"{key} = {value!r}" for key, value in sphinx_theme_config().items()
+            ))
             .replace(
                 "XXMATHJAXMACROSXX",
                 pformat(
@@ -144,8 +147,19 @@ def create_config_file(
 
 def sphinx_theme_assets():
     templates = Path(__file__).parent / "templates"
-    return (templates / "pytexmd.css", templates / "pytexmd-theme.js",
+    return (templates / "pytexmd.css", templates / "pytexmd-reading.css", templates / "pytexmd-theme.js",
             *templates.glob("pytexmd-lists.*"), *templates.glob("christmas-*"))
+
+
+def sphinx_theme_config(*, preview_seasons=False):
+    """Return the shared reader theme settings for a Sphinx configuration."""
+    theme_script = ("pytexmd-theme.js", {"data-preview-seasons": "true"}) if preview_seasons else "pytexmd-theme.js"
+    return {
+        "html_theme": "furo",
+        "html_show_copyright": False,
+        "html_css_files": ["pytexmd.css"],
+        "html_js_files": [theme_script, ("pytexmd-lists.js", {"defer": "defer"})],
+    }
 
 
 def create_sphinx_documentation(

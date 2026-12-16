@@ -98,6 +98,7 @@ class SphinxHubBookTests(unittest.TestCase):
                         (Path(__file__).resolve().parents[1] / "pytexmd" / "templates" / asset).read_bytes(),
                     )
                 self.assert_drawer_layout(page, (output / "_static" / "hub-book.css").read_text(encoding="utf-8"))
+                self.assertTrue((output / "_static" / "pytexmd-reading.css").is_file())
 
     def test_imported_real_furo_build_links_to_book_home(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -6,8 +6,15 @@ Use the theme menu to preview Seasonal, Light, Dark, or any of the five
 seasonal designs. Seasonal follows the calendar.
 
 .. toctree::
-   :maxdepth: 2
+   :caption: Guides
+   :maxdepth: 1
 
-   code_usage
-   hosting
+   Convert LaTeX with Python or the CLI <code_usage>
+   Publish websites on GitLab Pages <hosting>
+
+.. toctree::
+   :caption: Reference
+   :maxdepth: 2
+   :titlesonly:
+
    pytexmd

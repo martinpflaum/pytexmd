@@ -3,6 +3,10 @@ Using PyTeXmd in code
 
 Install the package with ``pip install pytexmd``.
 
+.. contents:: On this page
+   :local:
+   :depth: 1
+
 Python
 ------
 

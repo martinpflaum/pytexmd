@@ -178,7 +178,7 @@ class HubTests(unittest.TestCase):
 
     def test_pager_is_previous_then_next(self):
         templates = Path(__file__).parents[1] / "pytexmd" / "templates"
-        css = (templates / "hub-book.css").read_text(encoding="utf-8")
+        css = (templates / "pytexmd-reading.css").read_text(encoding="utf-8")
         self.assertIn(".related-pages a.prev-page { order: 0;", css)
         self.assertIn(".related-pages a.next-page { order: 1;", css)
 
