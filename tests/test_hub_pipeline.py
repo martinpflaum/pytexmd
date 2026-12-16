@@ -71,7 +71,9 @@ class HubPipelineTests(unittest.TestCase):
         (dependency / "snippets" / "shared-part.tex").write_text(r"Shared content \cite{sharedEntry}.", encoding="utf-8")
         (dependency / "snippets" / "sibling-part.tex").write_text("Sibling repository content.", encoding="utf-8")
         (dependency / "catalog" / "shared-catalog.bib").write_text(
-            "@book{sharedEntry, author={Test, A.}, title={Shared Bibliography Title}, publisher={Test Press}, year={2026}}",
+            "@book{malformed, title {Unparseable title}}\n"
+            "@book{sharedEntry, author={Test, A.}, title={Shared Bibliography Title}, publisher={Test Press}, year={2026}}\n"
+            "@book{sharedEntry, author={Test, B.}, title={Duplicate Title}, publisher={Test Press}, year={2026}}",
             encoding="utf-8",
         )
         subprocess.run(["git", "init", "-q", str(dependency)], check=True)
@@ -92,6 +94,7 @@ class HubPipelineTests(unittest.TestCase):
                 for name in ("alpha", "beta")
             },
         }
+        config["repositories"]["beta"]["single_page"] = True
         config_path = tmp_path / "hub.json"
         output = tmp_path / "public"
 
@@ -115,6 +118,11 @@ class HubPipelineTests(unittest.TestCase):
         assert "[tex]/unicode" in book_pages and "x3015" in book_pages and r"\rtsbrak" in book_pages
         assert "Shared content" in book_pages and "Shared Bibliography Title" in book_pages
         assert "Sibling repository content." in book_pages
+        article = output / "books" / "beta"
+        article_html = (article / "index.html").read_text(encoding="utf-8")
+        assert "Shared content" in article_html and "Shared Bibliography Title" in article_html
+        assert "Duplicate Title" not in article_html
+        assert not (article / "references.html").exists()
 
         _, unchanged = run()
         assert "Reuse alpha" in unchanged and "Reuse beta" in unchanged

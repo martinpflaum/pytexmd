@@ -7,10 +7,57 @@ import unittest
 from pathlib import Path
 
 from pytexmd.filter.file_maker import string_to_tree
+from pytexmd.external_refs import load_pdf_labels
 
 
 @unittest.skipUnless(shutil.which("pdflatex"), "pdflatex is required for LaTeX parity")
 class EquationLatexParityTests(unittest.TestCase):
+    def test_single_article_html_matches_labels_from_actual_pdf_build(self):
+        source = r"""\documentclass{article}
+\usepackage{amsmath,amsthm}
+\title{A Numbered Article}
+\author{A. Author}
+\newtheorem{lemma}{Lemma}[section]
+\numberwithin{equation}{section}
+\begin{document}
+\maketitle
+\begin{abstract}A short summary.\end{abstract}
+\section{Main Result}\label{main}
+\begin{lemma}\label{lem}An assertion.\end{lemma}
+\begin{equation}x=1\label{eq}\end{equation}
+\begin{figure}\caption{A figure}\label{fig}\end{figure}
+\begin{table}\caption{A table}\label{tab}\end{table}
+\begin{enumerate}\item\label{item}An item.\end{enumerate}
+\appendix
+\section{Supplement}\label{app}
+See \ref{main}, \ref{lem}, \ref{eq}, \ref{fig}, \ref{tab}, \ref{item}, and \ref{app}.
+\end{document}"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tex = root / "article.tex"
+            tex.write_text(source, encoding="utf-8")
+            subprocess.run(
+                ["pdflatex", "-interaction=nonstopmode", "-halt-on-error", tex.name],
+                cwd=root, capture_output=True, check=True, timeout=60,
+            )
+            self.assertTrue(tex.with_suffix(".pdf").is_file())
+            expected = load_pdf_labels(tex.with_suffix(".aux"))
+            self.assertEqual(set(expected), {"main", "lem", "eq", "fig", "tab", "item", "app"})
+            site = root / "site"
+            subprocess.run(
+                [sys.executable, "-m", "pytexmd.cli", str(tex), str(site), "--article"],
+                check=True, capture_output=True, timeout=60,
+            )
+            self.assertEqual(list((site / "source").glob("*.md")), [site / "source" / "index.md"])
+            page = (site / "build" / "html" / "index.html").read_text(encoding="utf-8")
+            self.assertIn("A Numbered Article", page)
+            self.assertIn("A short summary.", page)
+            for label, number in expected.items():
+                self.assertIn(f'href="#{label}-0">{number}</a>', page)
+            self.assertIn(r"\tag{" + expected["eq"] + "}", page)
+            self.assertIn("Figure " + expected["fig"], page)
+            self.assertIn("Table " + expected["tab"], page)
+
     def assert_latex_parity(self, body, keys, preamble=""):
         source = (r"\documentclass{article}" "\n" r"\usepackage{amsmath}" "\n"
                   + preamble + "\n" + r"\begin{document}" "\n" + body + "\n" + r"\end{document}")

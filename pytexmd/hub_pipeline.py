@@ -158,6 +158,7 @@ def _build_book(book_id, book, hub_version, cache, config_dir, search_entries, r
     book_version = book["version"]
     versions = [hub_version, book_version, {
         "latex_numbering": book.get("latex_numbering", True),
+        "single_page": book.get("single_page", False),
         "pdf_aux_file": book.get("pdf_aux_file"),
         "appendix_counter_formats": book.get("appendix_counter_formats", {}),
     }]
@@ -195,6 +196,7 @@ def _build_book(book_id, book, hub_version, cache, config_dir, search_entries, r
                 depth=book.get("depth", 3),
                 mathjax_macros={**DEFAULT_MATHJAX_MACROS, **book.get("mathjax_macros", {})},
                 latex_numbering=book.get("latex_numbering", True),
+                single_page=book.get("single_page", False),
                 latex_search_paths=search_paths,
                 pdf_aux_file=_checkout_file(checkout, book["pdf_aux_file"], f"{book_id}.pdf_aux_file")
                 if book.get("pdf_aux_file") else None,
@@ -252,6 +254,8 @@ def build_hub(config_path, output, cache_dir):
             raise ValueError(f"{book_id}.mathjax_macros must be a JSON object")
         if not isinstance(book.get("latex_numbering", True), bool):
             raise ValueError(f"{book_id}.latex_numbering must be true or false")
+        if not isinstance(book.get("single_page", False), bool):
+            raise ValueError(f"{book_id}.single_page must be true or false")
         if "pdf_aux_file" in book and (not book.get("latex_numbering", True)
                                        or not isinstance(book["pdf_aux_file"], str)
                                        or not book["pdf_aux_file"].strip()):

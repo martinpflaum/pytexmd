@@ -74,6 +74,17 @@ sphinx-build -M html output/site/source output/site/build
 
 You can also run the converter with `python -m pytexmd.cli`.
 
+To publish a single article, including its bibliography, on one HTML page:
+
+```bash
+pytexmd paper.tex output/paper --article
+```
+
+Article mode builds `output/paper/build/html/index.html` and uses LaTeX
+numbering. Pass `--pdf-aux-file path/to/paper.aux` to use literal label
+numbers from the matching PDF build. In Python, call
+`process_file(..., single_page=True)` and then `make_html(output_folder)`.
+
 The Markdown and Sphinx sources are written to `output/site/source`. The HTML
 entry point is `output/site/build/html/index.html`. TikZ diagrams are rendered
 through `sphinxcontrib-tikz` when a supported TeX installation and converter are

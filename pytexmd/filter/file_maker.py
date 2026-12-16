@@ -491,7 +491,7 @@ def write_section_files(section, output_folder, max_depth, current_depth=0, outp
     extra_toc = append_toc or []
 
     def page_content(content):
-        base_level = section["level"]
+        base_level = section.get("base_level", section["level"])
         if is_root and section["children"]:
             base_level = section["children"][0]["level"]
         return _normalize_page_headings(content, base_level, 2 if is_root and root_has_title else 1)
@@ -612,7 +612,7 @@ def verify_content_integrity(original_content, structure):
     return is_valid, message, stats
 
 def split_document_to_files(document_md, output_folder, depth=2, output_suffix=".md", verify=True,
-                            *, project_title=None, include_bibliography=True):
+                            *, project_title=None, include_bibliography=True, single_page=False):
     """
     Main function to split document tree into hierarchical MyST files.
     
@@ -650,13 +650,18 @@ def split_document_to_files(document_md, output_folder, depth=2, output_suffix="
         print(f"  Reconstructed: {stats['reconstructed_length']:,} chars")
         if not is_valid:
             print("\nWarning: Proceeding with file creation despite content mismatch")
-    if depth == 0:
+    if depth == 0 or single_page:
+        if root["children"]:
+            root["base_level"] = min(child["level"] for child in root["children"])
         root["content"] = content_string
         root["children"] = []
     
     # Write files
+    metadata = document_md.title_metadata
+    if single_page and project_title in (None, "My Project"):
+        project_title = book.readable_title(metadata.get("title", "")) or "Article"
+    root["project_title"] = project_title
     if project_title:
-        metadata = document_md.title_metadata
         title_lines = [f"# {project_title}"]
         title_lines.extend(
             book.readable_title(metadata[name]) for name in ("subtitle", "author")
@@ -664,7 +669,7 @@ def split_document_to_files(document_md, output_folder, depth=2, output_suffix="
         )
         root["content"] = "\n\n".join(title_lines) + "\n\n" + root["content"]
     write_section_files(root, output_folder, depth, 0, output_suffix,
-                        append_toc=["references"] if include_bibliography else [],
+                        append_toc=["references"] if include_bibliography and not single_page else [],
                         root_has_title=bool(project_title))
     # Footnote definitions must live in the same file as their references.
     definitions = document_md.footnote_definitions()
@@ -694,9 +699,12 @@ def split_document_to_files(document_md, output_folder, depth=2, output_suffix="
         author_year = document_md.bibliography_style in {"apa", "apalike", "newapa", "plainnat"}
         style = "plain" if author_year else "alpha" if document_md.bibliography_style in {"alpha", "amsalpha"} else "unsrt"
         root["bibliography_reference_style"] = "author_year" if author_year else "label"
-        refs_path = os.path.join(output_folder, "references" + output_suffix)
-        with open(refs_path, 'w', encoding='utf-8') as f:
-            f.write("# Bibliography\n\n" if author_year else "# References\n\n")
+        filename = "index" if single_page else "references"
+        refs_path = os.path.join(output_folder, filename + output_suffix)
+        with open(refs_path, 'a' if single_page else 'w', encoding='utf-8') as f:
+            heading = "##" if single_page else "#"
+            title = "Bibliography" if author_year else "References"
+            f.write(f"\n\n{heading} {title}\n\n")
             f.write("```{bibliography}\n")
             f.write(f":style: {style}\n")
             if document_md.bibliography_show_all:
@@ -708,7 +716,7 @@ def split_document_to_files(document_md, output_folder, depth=2, output_suffix="
     return root
 
 def process_string(output_folder: str, string: str, depth=2, output_suffix: str = ".md", verify=True,
-                   *, latex_numbering=False, project_title=None, include_bibliography=True,
+                   *, latex_numbering=False, project_title=None, include_bibliography=True, single_page=False,
                    mathjax_macros=None, available_citation_keys=None, external_labels=None, graphics_resolver=None, pdf_labels=None,
                    appendix_counter_formats=None):
     """
@@ -747,6 +755,13 @@ def process_string(output_folder: str, string: str, depth=2, output_suffix: str 
                               available_citation_keys=available_citation_keys, external_labels=external_labels,
                               graphics_resolver=graphics_resolver, pdf_labels=pdf_labels,
                               appendix_counter_formats=appendix_counter_formats)
+    if single_page:
+        for match in re.finditer(r"(?m)^[ \t]*\\(title|subtitle|author)\s*(?=\{)", document.source_preamble):
+            try:
+                value, _ = extended.argument(document.source_preamble[match.end():])
+            except ValueError:
+                continue
+            document.title_metadata.setdefault(match[1], value)
     
     # Split document into hierarchical files with verification
     structure = split_document_to_files(
@@ -757,6 +772,7 @@ def process_string(output_folder: str, string: str, depth=2, output_suffix: str 
         verify=verify,
         project_title=project_title,
         include_bibliography=include_bibliography,
+        single_page=single_page,
     )
     
     return structure

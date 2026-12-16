@@ -928,7 +928,7 @@ class SubfloatSearcher(CommandSearcher):
 
 
 class EnvironmentSearcher(core.Searcher):
-    pattern = re.compile(r"\\begin\{(description|quote|quotation|center|flushleft|flushright|preview|mdframed|minipage|scriptsize)\}")
+    pattern = re.compile(r"\\begin\{(abstract|description|quote|quotation|center|flushleft|flushright|preview|mdframed|minipage|scriptsize)\}")
 
     def position(self, string):
         match = self.pattern.search(string)
@@ -962,6 +962,8 @@ class EnvironmentSearcher(core.Searcher):
             return pre, Description(content, parent), post
         if name in ("quote", "quotation"):
             return pre, Quote(content, parent), post
+        if name == "abstract":
+            return pre, Block(content, parent, "admonition Abstract"), post
         return pre, Block(content, parent, "container pytexmd-" + name), post
 
 

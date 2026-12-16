@@ -1,4 +1,5 @@
-
+API reference
+=============
 .. toctree::
    :maxdepth: 4
 
@@ -27,6 +28,9 @@ File Loader
    :members:
    :undoc-members:
    :show-inheritance:
+   :exclude-members: LatexFile
+
+.. autoclass:: pytexmd.file_loader.LatexFile
 
 Sphinx Doc
 --------------------------

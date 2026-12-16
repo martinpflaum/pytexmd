@@ -8,7 +8,7 @@ __all__ = ["process_file"]
 import os
 import json
 from pathlib import Path
-from pybtex.database.input.bibtex import Parser as BibtexParser, UndefinedMacro
+from pybtex.database.input.bibtex import Parser as BibtexParser, PybtexSyntaxError, UndefinedMacro
 from pybtex.exceptions import PybtexError
 from .filter import process_string
 from .file_loader import load_tex_file, convert_bbl_to_bib
@@ -67,6 +67,7 @@ def process_file(
     mathjax_macros: dict = None,
     *,
     latex_numbering: bool = False,
+    single_page: bool = False,
     external_label_file=None,
     pdf_aux_file=None,
     appendix_counter_formats=None,
@@ -140,14 +141,25 @@ def process_file(
                 print(f"Warning: could not copy {abs_path}: {exc}")
 
     citation_keys = set()
+    citation_keys_folded = set()
     usable_bib_names = []
     for name in copied_bib_names:
         path = os.path.join(source_folder, name)
 
         class RecoveringBibtexParser(BibtexParser):
+            def process_entry(self, entry_type, key, fields):
+                if key in self.data.entries:
+                    print(f"Warning: {path}: repeated bibliography entry {key}; keeping the first")
+                    self.recovered = True
+                    return
+                super().process_entry(entry_type, key, fields)
+
             def handle_error(self, error):
                 if isinstance(error, UndefinedMacro):
                     print(f"Warning: {path}: {error}; undefined string value omitted")
+                    self.recovered = True
+                elif isinstance(error, PybtexSyntaxError):
+                    print(f"Warning: {path}: {error}; malformed bibliography entry skipped")
                     self.recovered = True
                 else:
                     super().handle_error(error)
@@ -156,17 +168,22 @@ def process_file(
         parser.recovered = False
         try:
             bibliography = parser.parse_file(path)
-            if parser.recovered:
+            duplicates = [key for key in bibliography.entries if key.casefold() in citation_keys_folded]
+            for key in duplicates:
+                del bibliography.entries[key]
+            if parser.recovered or duplicates:
                 bibliography.to_file(path, bib_format="bibtex", encoding="utf-8")
         except (PybtexError, OSError, UnicodeError) as exc:
             print(f"Warning: could not parse bibliography {path}: {exc}; skipping file")
             continue
         citation_keys.update(bibliography.entries)
+        citation_keys_folded.update(key.casefold() for key in bibliography.entries)
         usable_bib_names.append(name)
     copied_bib_names = usable_bib_names
     sections = process_string(
         source_folder, file_string, depth, output_suffix,
-        latex_numbering=latex_numbering, project_title=project_name,
+        latex_numbering=latex_numbering or single_page, project_title=project_name,
+        single_page=single_page,
         include_bibliography=bool(copied_bib_names),
         mathjax_macros=mathjax_macros,
         available_citation_keys=citation_keys,
@@ -176,11 +193,11 @@ def process_file(
         appendix_counter_formats=appendix_counter_formats,
     )
     if output_suffix == ".md":
-        _update_generated_pages(output_folder, sections, bool(copied_bib_names))
+        _update_generated_pages(output_folder, sections, bool(copied_bib_names) and not single_page)
     # Re-write conf.py with discovered bibliography files and user macros.
     from .sphinx_doc import standalone_tikz_preamble
     tikz_size, tikz_preamble = standalone_tikz_preamble(file_string)
-    create_config_file(output_folder, project_name, author, version,
+    create_config_file(output_folder, sections.get("project_title", project_name), author, version,
                         bib_filenames=copied_bib_names,
                         mathjax_macros=mathjax_macros,
                         tikz_source_preamble=tikz_preamble,

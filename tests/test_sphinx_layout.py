@@ -76,6 +76,17 @@ for (const theme of ['light', 'dark']) {
                     getComputedStyle(red).color, getComputedStyle(black).color];
 }
 document.body.dataset.colorResults = JSON.stringify(results);
+document.addEventListener("DOMContentLoaded", () => {
+  const control = document.querySelector("select.pytexmd-theme-toggle");
+  document.body.dataset.themeOptions = [...control.options].map(option => option.value).join(",");
+  control.value = "dark";
+  control.dispatchEvent(new Event("change"));
+  const dark = document.body.dataset.theme;
+  control.value = "seasonal";
+  control.dispatchEvent(new Event("change"));
+  document.body.dataset.themeSwitch = [dark, document.body.dataset.theme,
+    document.body.dataset.pytexmdSeason].join(",");
+});
 </script>"""
                 page.write_text(html.replace("</body>", script + "</body>"), encoding="utf-8")
                 result = subprocess.run(
@@ -92,6 +103,8 @@ document.body.dataset.colorResults = JSON.stringify(results);
 
                 parser = ResultsParser()
                 parser.feed(result.stdout)
+                self.assertIn('data-theme-options="seasonal,light,dark"', result.stdout)
+                self.assertRegex(result.stdout, r'data-theme-switch="dark,light,(winter|christmas|spring|summer|fall)"')
                 colors = json.loads(parser.results)
                 for theme in ("light", "dark"):
                     paragraph, parent, red, black = colors[theme]

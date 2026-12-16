@@ -134,15 +134,18 @@ def create_config_file(
             file.write(config_content)
         static_dir = source_dir / "_static"
         static_dir.mkdir(exist_ok=True)
-        templates = Path(__file__).parent / "templates"
-        for asset in (templates / "pytexmd.css", templates / "pytexmd-theme.js",
-                      *templates.glob("pytexmd-lists.*"),
-                      *templates.glob("christmas-*")):
+        for asset in sphinx_theme_assets():
             shutil.copyfile(asset, static_dir / asset.name)
 
         print(f"Configuration file created at {config_path}")
     except Exception as exc:
         print(f"An error occurred while creating the configuration file: {exc}")
+
+
+def sphinx_theme_assets():
+    templates = Path(__file__).parent / "templates"
+    return (templates / "pytexmd.css", templates / "pytexmd-theme.js",
+            *templates.glob("pytexmd-lists.*"), *templates.glob("christmas-*"))
 
 
 def create_sphinx_documentation(
