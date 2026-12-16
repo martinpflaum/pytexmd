@@ -2,3 +2,4 @@ include README.md
 include requirements.txt
 recursive-include pytexmd/templates *.txt *.html *.css *.js
 include pytexmd/templates/christmas-*.png
+include pytexmd/theme/theme.conf

@@ -33,8 +33,11 @@ pytexmd = "pytexmd.cli:main"
 pytexmd-hub = "pytexmd.hub_cli:main"
 pytexmd-hub-build = "pytexmd.hub_pipeline:main"
 
+[project.entry-points."sphinx.html_themes"]
+pytexmd = "pytexmd.sphinx_theme"
+
 [tool.setuptools.packages.find]
 include = ["pytexmd*"]
 
 [tool.setuptools.package-data]
-pytexmd = ["templates/*.txt", "templates/*.html", "templates/*.css", "templates/*.js", "templates/christmas-*.png", "templates/hub_book_sphinx/*.html"]
+pytexmd = ["theme/theme.conf", "templates/*.txt", "templates/*.html", "templates/*.css", "templates/*.js", "templates/christmas-*.png", "templates/hub_book_sphinx/*.html"]

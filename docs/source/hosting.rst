@@ -5,10 +5,6 @@ Commit a ``.gitlab-ci.yml`` at the root of your GitLab project. These examples
 publish on the default branch. The TeX packages installed by the job support
 typical TikZ diagrams. Add any extra packages your sources require.
 
-.. contents:: On this page
-   :local:
-   :depth: 1
-
 Standalone article or book
 --------------------------
 

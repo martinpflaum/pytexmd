@@ -11,8 +11,8 @@ _TEMPLATES = Path(__file__).parent / "templates"
 
 
 def _configure(app, config):
-    if config.html_theme != "furo":
-        raise ConfigError("pytexmd.sphinx_hub_book requires html_theme = 'furo'")
+    if config.html_theme not in {"furo", "pytexmd"}:
+        raise ConfigError("pytexmd.sphinx_hub_book requires the PyTeXmd or Furo theme")
     for name in ("hub_book_url", "hub_book_source_url"):
         value = getattr(config, name)
         if not isinstance(value, str):

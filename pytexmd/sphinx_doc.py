@@ -13,6 +13,7 @@ from sphinx.cmd.build import main as sphinx_build
 from sphinx.cmd.quickstart import main as sphinx_quickstart
 
 from .config import DEFAULT_MATHJAX_MACROS
+from .sphinx_theme import sphinx_theme_assets
 _MATHJAX_TAGS_MARKER = "# PyTeXmd manual equation tags"
 
 
@@ -113,9 +114,6 @@ def create_config_file(
             .replace("XXTIKZSOURCEPREAMBLEXX", repr(tikz_source_preamble))
             .replace("XXTIKZSOURCESIZEXX", repr(tikz_source_size))
             .replace("XXTIKZADDITIONALFILESXX", repr(tikz_additional_files or []))
-            .replace("XXREADINGTHEMEXX", "\n".join(
-                f"{key} = {value!r}" for key, value in sphinx_theme_config().items()
-            ))
             .replace(
                 "XXMATHJAXMACROSXX",
                 pformat(
@@ -144,22 +142,6 @@ def create_config_file(
     except Exception as exc:
         print(f"An error occurred while creating the configuration file: {exc}")
 
-
-def sphinx_theme_assets():
-    templates = Path(__file__).parent / "templates"
-    return (templates / "pytexmd.css", templates / "pytexmd-reading.css", templates / "pytexmd-theme.js",
-            *templates.glob("pytexmd-lists.*"), *templates.glob("christmas-*"))
-
-
-def sphinx_theme_config(*, preview_seasons=False):
-    """Return the shared reader theme settings for a Sphinx configuration."""
-    theme_script = ("pytexmd-theme.js", {"data-preview-seasons": "true"}) if preview_seasons else "pytexmd-theme.js"
-    return {
-        "html_theme": "furo",
-        "html_show_copyright": False,
-        "html_css_files": ["pytexmd.css"],
-        "html_js_files": [theme_script, ("pytexmd-lists.js", {"defer": "defer"})],
-    }
 
 
 def create_sphinx_documentation(

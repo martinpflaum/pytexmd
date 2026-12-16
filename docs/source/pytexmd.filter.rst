@@ -1,10 +1,6 @@
 Conversion filters
 ==================
 
-.. contents:: On this page
-   :local:
-   :depth: 1
-
 Antibugs
 ------------------------------
 

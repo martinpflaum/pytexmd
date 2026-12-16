@@ -5,10 +5,6 @@ API reference
 
    LaTeX conversion filters <pytexmd.filter>
 
-.. contents:: On this page
-   :local:
-   :depth: 1
-
 Command-line interface
 ----------------------
 

@@ -29,7 +29,7 @@ if _pytexmd_sys.platform == 'win32':
             )
             break
 
-extensions = ['myst_parser',
+extensions = ['myst_parser', 'pytexmd.sphinx_theme',
               "sphinxcontrib.bibtex",
               "sphinxcontrib.tikz"]
 
@@ -119,7 +119,8 @@ math_numfig = False
 #math_numfig = True                 # apply section prefix to equations
 #numfig_secnum_depth = 2            # use # and ## levels (e.g. 1.2.3)
 
-XXREADINGTHEMEXX
+html_theme = 'pytexmd'
+html_show_copyright = False
 html_title = project
 html_static_path = ['_static']
 

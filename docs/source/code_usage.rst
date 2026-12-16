@@ -3,10 +3,6 @@ Using PyTeXmd in code
 
 Install the package with ``pip install pytexmd``.
 
-.. contents:: On this page
-   :local:
-   :depth: 1
-
 Python
 ------
 
@@ -39,3 +35,18 @@ Command line
 Pass ``--pdf-aux-file paper.aux`` to use reference numbers from a matching
 LaTeX build. The generated site starts at ``build/paper/build/html/index.html``
 or ``build/book/build/html/index.html``.
+
+Use the PyTeXmd theme in an existing Sphinx project
+-----------------------------------------------------
+
+Install PyTeXmd in the Sphinx build environment and select the theme in
+``conf.py``.
+
+.. code-block:: python
+
+   html_theme = "pytexmd"
+   html_theme_options = {"pytexmd_page_outline": True}
+
+PyTeXmd inherits Furo's templates. The option above shows Furo's page outline.
+Set ``pytexmd_preview_seasons`` to ``True`` to make every seasonal design
+selectable throughout the year.
