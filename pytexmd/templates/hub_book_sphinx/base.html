@@ -1,3 +1,8 @@
 {% extends "furo/base.html" %}
 
+{% block extrahead %}
+  {{ super() }}
+  {{ pytexmd_mathjax_head|default('')|safe }}
+{% endblock %}
+
 {% block body %}{% endblock %}

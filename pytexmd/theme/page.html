@@ -4,3 +4,7 @@
   <script>window.pytexmdMountHeader?.();</script>
   {{ super() }}
 {% endblock %}
+
+{% block footer %}
+  {{ pytexmd_footer_credit(super())|safe }}
+{% endblock %}

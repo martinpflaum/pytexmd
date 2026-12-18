@@ -55,6 +55,21 @@ body.pytexmd-reader-header {
   text-decoration: none;
 }
 
+.pytexmd-reader-header .mobile-header .nav-overlay-icon {
+  color: var(--color-foreground-primary);
+}
+.pytexmd-reader-header .mobile-header .nav-overlay-icon:hover {
+  color: var(--color-brand-primary);
+}
+.pytexmd-reader-header[data-pytexmd-season] .mobile-header .nav-overlay-icon:hover {
+  color: #ffdda0;
+}
+.pytexmd-reader-header .mobile-header .nav-overlay-icon .icon {
+  color: inherit;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
 .pytexmd-reader-header .mobile-header .brand {
   overflow: hidden;
   color: inherit;

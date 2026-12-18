@@ -5,6 +5,8 @@ from urllib.parse import urlsplit
 
 from sphinx.errors import ConfigError
 from sphinx.util.fileutil import copy_asset_file
+from .credits import footer_context
+from .sphinx_math import configure_mathjax_loading
 
 
 _TEMPLATES = Path(__file__).parent / "templates"
@@ -59,6 +61,9 @@ def setup(app):
     app.add_config_value("hub_book_source_label", "Sources", "html")
     app.connect("config-inited", _configure)
     app.connect("html-page-context", _page_context)
+    app.connect("html-page-context", footer_context)
+    if "pytexmd.sphinx_theme" not in app.extensions:
+        app.connect("html-page-context", configure_mathjax_loading, priority=900)
     app.connect("build-finished", _copy_assets)
     app.add_css_file("hub-book.css", priority=900)
     if "pytexmd.sphinx_theme" not in app.extensions:

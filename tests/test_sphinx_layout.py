@@ -11,6 +11,7 @@ from unittest.mock import patch
 from sphinx.cmd.build import build_main
 
 from pytexmd.sphinx_doc import _ensure_mathjax_manual_tags, create_config_file
+from pytexmd.credits import FOOTER_CREDIT
 from pytexmd.filter import string_to_tree
 
 
@@ -57,6 +58,7 @@ class SphinxLayoutTests(unittest.TestCase):
                 self.assertTrue((output / "_static" / name).is_file())
             page = output / "index.html"
             html = page.read_text(encoding="utf-8")
+            self.assertIn(FOOTER_CREDIT, html)
             self.assertIn("_static/pytexmd-theme.js", html)
             self.assertLess(html.index("_static/pytexmd-theme.js"), html.index('<div class="page">'))
             self.assertLess(html.index("pytexmdMountHeader"), html.index('class="sidebar-sticky"'))
@@ -82,14 +84,17 @@ document.addEventListener("DOMContentLoaded", () => {
   const control = document.querySelector("select.pytexmd-theme-toggle");
   document.body.dataset.themeOptions = [...control.options].map(option => option.value).join(",");
   const geometry = [];
+  const menuColors = [];
   for (const theme of ["light", "dark", "seasonal"]) {
     control.value = theme;
     control.dispatchEvent(new Event("change"));
     const rect = control.getBoundingClientRect();
     const style = getComputedStyle(control);
     geometry.push([rect.width, rect.height, style.backgroundImage !== "none"]);
+    menuColors.push(getComputedStyle(document.querySelector(".nav-overlay-icon .icon")).color);
   }
   document.body.dataset.themeControlGeometry = JSON.stringify(geometry);
+  document.body.dataset.menuColors = JSON.stringify(menuColors);
   control.value = "dark";
   control.dispatchEvent(new Event("change"));
   const dark = document.body.dataset.theme;
@@ -121,11 +126,13 @@ document.addEventListener("DOMContentLoaded", () => {
                 class ResultsParser(HTMLParser):
                     results = None
                     geometry = None
+                    menu_colors = None
 
                     def handle_starttag(self, tag, attrs):
                         if tag == "body":
                             self.results = dict(attrs).get("data-color-results")
                             self.geometry = dict(attrs).get("data-theme-control-geometry")
+                            self.menu_colors = dict(attrs).get("data-menu-colors")
 
                 parser = ResultsParser()
                 parser.feed(result.stdout)
@@ -137,6 +144,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 self.assertEqual(geometry[0], geometry[1])
                 self.assertEqual(geometry[0], geometry[2])
                 self.assertTrue(geometry[0][2])
+                self.assertEqual(json.loads(parser.menu_colors),
+                                 ["rgb(41, 51, 62)", "rgb(231, 237, 243)", "rgb(255, 248, 235)"])
                 colors = json.loads(parser.results)
                 for theme in ("light", "dark"):
                     paragraph, parent, red, black = colors[theme]
@@ -163,6 +172,32 @@ document.addEventListener("DOMContentLoaded", () => {
             html = (root / "build" / "index.html").read_text(encoding="utf-8")
             self.assertIn('width="50%"', html)
             self.assertIn('srcset="_images/tikz-test.png 3.4722222222222223x"', html)
+
+    def test_mathjax_loads_early_and_only_uses_lazy_rendering_when_safe(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            create_config_file(str(root), "Math preview", "Author", "1.0")
+            source = root / "source"
+            (source / "references.bib").write_text("", encoding="utf-8")
+            examples = "\n\n".join(f"Equation ${n} + x = y$." for n in range(45))
+            (source / "index.md").write_text(
+                "# Preview\n\nA short equation $x=y$.\n\n```{toctree}\nlong\nreferences\n```\n",
+                encoding="utf-8",
+            )
+            (source / "long.md").write_text("# Many equations\n\n" + examples, encoding="utf-8")
+            (source / "references.md").write_text(
+                "# Native reference\n\n" + examples + "\n\nSee $\\eqref{native}$.\n\n"
+                "$$\nx=1\\tag{1}\\label{native}\n$$\n",
+                encoding="utf-8",
+            )
+            output = root / "build"
+            self.assertEqual(build_main(["-b", "html", str(source), str(output)]), 0)
+            for name in ("index", "long", "references"):
+                page = (output / f"{name}.html").read_text(encoding="utf-8")
+                self.assertLess(page.index("window.MathJax ="), page.index("<body>"))
+                self.assertLess(page.index("tex-mml-chtml.js"), page.index("<body>"))
+                self.assertEqual(page.count("tex-mml-chtml.js"), 1)
+                self.assertEqual("ui/lazy" in page, name == "long")
 
     def test_config_uses_supplied_mathjax_macros(self):
         with tempfile.TemporaryDirectory() as directory:

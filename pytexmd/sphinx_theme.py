@@ -1,6 +1,8 @@
 """The PyTeXmd reading theme, built on Furo."""
 
 from pathlib import Path
+from .credits import footer_context
+from .sphinx_math import configure_mathjax_loading
 
 THEME_FILES = Path(__file__).parent / "templates"
 
@@ -47,4 +49,6 @@ def setup(app):
     app.add_html_theme("pytexmd", str(Path(__file__).parent / "theme"))
     app.connect("builder-inited", _configure_assets)
     app.connect("doctree-resolved", _unique_wrapper_ids)
+    app.connect("html-page-context", configure_mathjax_loading, priority=900)
+    app.connect("html-page-context", footer_context)
     return {"parallel_read_safe": True, "parallel_write_safe": True}

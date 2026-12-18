@@ -47,7 +47,7 @@
 }
 
 :root[data-theme="christmas"] .top-nav a:hover,
-:is(body[data-theme="christmas"], body[data-pytexmd-season="christmas"]) .pytexmd-hub-nav :is(a, label):hover {
+:is(body[data-theme="christmas"], body[data-pytexmd-season="christmas"]) :is(.pytexmd-hub-nav, .mobile-header) :is(a, label):hover {
   color: #ffdda0;
 }
 
@@ -114,11 +114,10 @@
 }
 
 :is(body[data-theme="christmas"], body[data-pytexmd-season="christmas"]) .admonition > .admonition-title {
-  border-bottom: 5px solid transparent;
+  border-bottom: 3px solid var(--christmas-gold);
   border-radius: 0;
   background: var(--christmas-snow) padding-box,
-    var(--christmas-velvet) padding-box,
-    repeating-linear-gradient(130deg, #a3232e 0 5px, #fff8ed 5px 10px) border-box;
+    var(--christmas-velvet) padding-box;
   color: var(--christmas-cream);
   font-family: var(--christmas-serif);
 }

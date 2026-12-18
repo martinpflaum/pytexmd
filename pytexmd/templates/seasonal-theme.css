@@ -116,6 +116,10 @@ body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) :is(.mobile-hea
 :root[data-pytexmd-season] .top-nav :is(.wordmark, .top-nav-links > a) {
   color: #fff8eb;
 }
+body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) :is(.mobile-header, .pytexmd-hub-nav) :is(a, label):hover,
+:root[data-pytexmd-season] .top-nav a:hover {
+  color: #f9e3b4;
+}
 body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) :is(.pytexmd-theme-toggle, .pytexmd-hub-theme-toggle),
 :root[data-pytexmd-season] .theme-toggle {
   border-color: var(--season-line);
@@ -292,7 +296,6 @@ body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .pytexmd-admoni
 :is(body[data-theme="christmas"], body[data-pytexmd-season="christmas"]) .pytexmd-admonition > .admonition-title {
   background: var(--christmas-snow) padding-box,
     url("season-bookbinding.png") repeat-x center / 20rem auto padding-box,
-    var(--christmas-velvet) padding-box,
-    repeating-linear-gradient(130deg, #a3232e 0 5px, #fff8ed 5px 10px) border-box;
-  background-blend-mode: normal, overlay, normal, normal;
+    var(--christmas-velvet) padding-box;
+  background-blend-mode: normal, overlay, normal;
 }

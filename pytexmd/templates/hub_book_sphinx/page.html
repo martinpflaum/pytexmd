@@ -12,4 +12,5 @@
 </nav>
 {{ super() }}
 {% endblock %}
+{% block footer %}{{ pytexmd_footer_credit(super())|safe }}{% endblock %}
 {% block right_sidebar %}{% endblock %}

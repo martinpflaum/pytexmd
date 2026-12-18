@@ -11,6 +11,7 @@ from pathlib import Path
 
 from pytexmd.hub import discover_projects, generate_hub
 from pytexmd.hub_cli import main as hub_main
+from pytexmd.credits import FOOTER_CREDIT
 
 
 PAGE = """<!doctype html>
@@ -53,7 +54,11 @@ class HubTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             projects = root / "projects"
-            make_project(projects, "AlphaProject", "Alpha & <Geometry>")
+            project = make_project(projects, "AlphaProject", "Alpha & <Geometry>")
+            mathjax_url = "https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js"
+            original_page = project / "build/html/index.html"
+            original_page.write_text(PAGE.replace("</body>",
+                f'<script defer="defer" src="{mathjax_url}"></script></body>'), encoding="utf-8")
             (root / "alpha.pdf").write_bytes(b"%PDF-1.4 test")
             output = root / "website"
             config = {
@@ -84,6 +89,7 @@ class HubTests(unittest.TestCase):
             self.assertIn('<a class="wordmark" href="index.html">Test Library</a>', header)
             self.assertIn('href="https://example.test/source"', header)
             self.assertIn('href="#books">Browse the collection</a>', landing)
+            self.assertIn(FOOTER_CREDIT, landing)
             self.assertTrue((output / "_static" / "hub.js").is_file())
             self.assertLess(landing.index("hub-theme-init.js"), landing.index("hub.css"))
             self.assertFalse((root / "conf-must-not-execute").exists())
@@ -98,7 +104,9 @@ class HubTests(unittest.TestCase):
             self.assertEqual(page.count('class="pytexmd-hub-theme-toggle"'), 1)
             self.assertEqual(page.count("hub-book.js"), 1)
             self.assertLess(page.index("hub-theme-init.js"), page.index('class="pytexmd-hub-nav"'))
-            self.assertIn('Compiled to HTML with <a href="https://github.com/martinpflaum/pytexmd">PyTeXmd</a>', page)
+            self.assertIn(f'<link rel="preload" as="script" href="{mathjax_url}">', page.split("</head>")[0])
+            self.assertEqual(page.count(f'src="{mathjax_url}"'), 1)
+            self.assertIn(FOOTER_CREDIT, page)
             self.assertNotIn('class="theme-toggle"', page)
             self.assertNotIn('class="pytexmd-hub-index"', page)
             self.assertIn('<a class="pytexmd-hub-home" href="../../index.html" aria-label="Test Library">', page)
@@ -215,6 +223,7 @@ class HubTests(unittest.TestCase):
             page.write_text(
                 f'<!doctype html><link rel="stylesheet" href="{stylesheet}">'
                 '<header class="pytexmd-hub-nav"><div class="pytexmd-hub-inner">'
+                '<label class="pytexmd-hub-menu"><span class="icon">Menu</span></label>'
                 '<a class="pytexmd-hub-home" href="/" aria-label="Example Library">'
                 '<span class="pytexmd-hub-wordmark">Example Library</span></a>'
                 '<a class="pytexmd-hub-book" href="/book">An Example Book</a></div></header>'
@@ -230,7 +239,16 @@ class HubTests(unittest.TestCase):
                 'getComputedStyle(q(".pytexmd-hub-wordmark")).display,'
                 'getComputedStyle(q(".pytexmd-hub-home"), "::before").maskImage.startsWith("url"),'
                 'getComputedStyle(q(".next-page .title")).clipPath,'
-                'q(".pytexmd-hub-book").getBoundingClientRect().width > 0].join("|");</script>',
+                'q(".pytexmd-hub-book").getBoundingClientRect().width > 0].join("|");'
+                'const colors = []; for (const theme of ["light", "dark", "summer"]) {'
+                'document.body.dataset.theme = theme === "dark" ? "dark" : "light";'
+                'if (theme === "summer") document.body.dataset.pytexmdSeason = theme;'
+                'else delete document.body.dataset.pytexmdSeason;'
+                'const home = q(".pytexmd-hub-home");'
+                'colors.push([getComputedStyle(home).color, '
+                'getComputedStyle(home, "::before").backgroundColor, '
+                'getComputedStyle(q(".pytexmd-hub-menu .icon")).color].join("|"));}'
+                'document.body.dataset.iconColors = colors.join(";");</script>',
                 encoding="utf-8",
             )
             result = subprocess.run(
@@ -240,6 +258,8 @@ class HubTests(unittest.TestCase):
                 capture_output=True, text=True, timeout=60, check=True,
             )
             self.assertIn('data-mobile="true|none|true|inset(50%)|true"', result.stdout)
+            self.assertIn('data-icon-colors="' + ';'.join(['|'.join([color] * 3) for color in
+                ('rgb(41, 51, 62)', 'rgb(231, 237, 243)', 'rgb(255, 248, 235)')]) + '"', result.stdout)
 
     @unittest.skipUnless(os.environ.get("PYTEXMD_TEST_BROWSER"), "PYTEXMD_TEST_BROWSER is not set")
     def test_christmas_in_dark_browser(self):
@@ -310,7 +330,8 @@ class HubTests(unittest.TestCase):
                 page.write_text(
                     f'<link rel="stylesheet" href="{furo_css.as_uri()}">'
                     f'<link rel="stylesheet" href="{css.as_uri()}">'
-                    '<body><div class="pytexmd-admonition theorem admonition">'
+                    '<body><a class="back-to-top" href="#">Back to top</a>'
+                    '<div class="pytexmd-admonition theorem admonition">'
                     '<p class="admonition-title">Theorem</p><p>Mathematics <a href="#link">link</a></p></div>'
                     '<script>const box = document.querySelector(".admonition");'
                     'const title = document.querySelector(".admonition-title");'
@@ -320,6 +341,7 @@ class HubTests(unittest.TestCase):
                     'document.body.dataset[theme] = [b.backgroundColor,b.color,'
                     't.color,t.borderBottomWidth,getComputedStyle(box.querySelector("a")).color,'
                     't.backgroundImage.includes("repeating-linear-gradient")].join("|");'
+                    'document.body.dataset[theme + "BackToTop"] = getComputedStyle(document.querySelector(".back-to-top")).display;'
                     '}</script></body>', encoding="utf-8",
                 )
                 result = subprocess.run(
@@ -329,7 +351,9 @@ class HubTests(unittest.TestCase):
                      "--dump-dom", page.as_uri()],
                     capture_output=True, text=True, timeout=60, check=True,
                 )
-                self.assertIn('data-christmas="rgb(255, 248, 235)|rgb(50, 38, 28)|rgb(255, 248, 235)|5px|rgb(132, 35, 43)|true"', result.stdout)
+                self.assertIn('data-christmas="rgb(255, 248, 235)|rgb(50, 38, 28)|rgb(255, 248, 235)|3px|rgb(132, 35, 43)|false"', result.stdout)
+                for theme in ("light", "dark", "christmas"):
+                    self.assertIn(f'data-{theme}-back-to-top="none"', result.stdout)
                 for theme in ("light", "dark"):
                     match = re.search(r'data-' + theme + r'="([^"]+)"', result.stdout)
                     self.assertIsNotNone(match)

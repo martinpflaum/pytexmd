@@ -1,5 +1,10 @@
 {% extends "furo/base.html" %}
 
+{% block extrahead %}
+  {{ super() }}
+  {{ pytexmd_mathjax_head|default('')|safe }}
+{% endblock %}
+
 {% block body %}
   <script src="{{ pathto('_static/pytexmd-theme.js', 1) }}"{% if theme_pytexmd_preview_seasons|tobool %} data-preview-seasons="true"{% endif %}></script>
 {% endblock %}

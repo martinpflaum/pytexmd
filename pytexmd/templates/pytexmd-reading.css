@@ -262,9 +262,7 @@ code.literal { border-radius: 5px; }
 }
 .related-pages .page-info .title { font-size: .92rem; font-weight: 600; line-height: 1.35; }
 .back-to-top {
-  border: 1px solid var(--hub-line);
-  border-radius: 999px;
-  background: var(--hub-card);
+  display: none !important;
 }
 
 @media (max-width: 40rem) {

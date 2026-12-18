@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Iterable, Mapping
 from urllib.parse import unquote, urlsplit, urlunsplit
 
+from .credits import FOOTER_CREDIT, update_footer_credit
 from .oklch import DEFAULT_CHROMA, create_dark_variant
 
 _TEMPLATE_DIR = Path(__file__).parent / "templates"
@@ -195,14 +196,6 @@ def _relative_url(target: Path, start_dir: Path) -> str:
     return Path(os.path.relpath(target, start_dir)).as_posix()
 
 
-_FURO_CREDIT = re.compile(
-    r'Made with\s+(?:<a href="https://www\.sphinx-doc\.org/">Sphinx</a>\s+and\s+)?'
-    r'<a class="muted-link" href="https://pradyunsg\.me">@pradyunsg</a>\'s\s+'
-    r'<a href="https://github\.com/pradyunsg/furo">Furo</a>'
-)
-_PYTEXMD_CREDIT = 'Compiled to HTML with <a href="https://github.com/martinpflaum/pytexmd">PyTeXmd</a>'
-
-
 def _inject_book_chrome(
     source: str,
     *,
@@ -219,7 +212,7 @@ def _inject_book_chrome(
     dark_diagrams_default: str | None = None,
 ) -> str:
     """Add a hub bar to a built Sphinx page, replacing a Furo announcement."""
-    source = _FURO_CREDIT.sub(_PYTEXMD_CREDIT, source, count=1)
+    source = update_footer_credit(source)
     # Current PyTeXmd/Furo builds may already have an announcement pointing at
     # a different output layout. Replace it instead of displaying two bars.
     source = re.sub(
@@ -277,7 +270,19 @@ def _inject_book_chrome(
     )
     head = re.search(r"</head\s*>", source, flags=re.IGNORECASE)
     if head:
-        source = source[:head.start()] + stylesheet + "\n" + scripts + source[head.start():]
+        # Cached Sphinx builds can still load MathJax at the end of the body.
+        # Fetch the standard CDN component early without changing their setup.
+        mathjax = re.search(
+            r'<script\b[^>]*\bsrc="(https://cdn\.jsdelivr\.net/npm/mathjax@[^"<>\s]+/tex[^"<>\s]*\.js)"[^>]*>',
+            source[head.end():],
+        )
+        preload = ""
+        if mathjax and mathjax.group(1) not in source[:head.start()] and "crossorigin" not in mathjax.group(0):
+            preload = (
+                '<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>\n'
+                f'<link rel="preload" as="script" href="{html.escape(mathjax.group(1), quote=True)}">\n'
+            )
+        source = source[:head.start()] + preload + stylesheet + "\n" + scripts + source[head.start():]
     body = re.search(r"<body(?:\s[^>]*)?>", source, flags=re.IGNORECASE)
     if body:
         theme_init = f'<script src="{html.escape(theme_init_href, quote=True)}"></script>\n'
@@ -550,7 +555,7 @@ def generate_hub(
     )
     title = str(config.get("title", title))
     tagline = str(config.get("tagline", tagline))
-    footer = str(config.get("footer", "Generated from existing Sphinx projects with PyTeXmd."))
+    footer = str(config.get("footer", ""))
     source_url = str(config.get("source_url", ""))
     source_label = str(config.get("source_label", "Sources"))
     dark_diagrams = _dark_diagram_options(config)
@@ -636,7 +641,7 @@ def generate_hub(
         .replace("XXTAGLINEXX", html.escape(tagline))
         .replace("XXLOGOXX", _logo(_relative_url(logo, output)) if logo is not None else "")
         .replace("XXPROJECTSXX", "\n".join(entries))
-        .replace("XXFOOTERXX", html.escape(footer))
+        .replace("XXFOOTERXX", (html.escape(footer) + "<br>" if footer else "") + FOOTER_CREDIT)
         .replace("XXSOURCELINKXX", source_link)
         .replace("XXSOURCEACTIONXX", source_action)
         .replace("XXNAVSOURCEXX", nav_source)
