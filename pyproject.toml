@@ -40,4 +40,4 @@ pytexmd = "pytexmd.sphinx_theme"
 include = ["pytexmd*"]
 
 [tool.setuptools.package-data]
-pytexmd = ["theme/theme.conf", "templates/*.txt", "templates/*.html", "templates/*.css", "templates/*.js", "templates/christmas-*.png", "templates/season-*.png", "templates/hub_book_sphinx/*.html"]
+pytexmd = ["theme/theme.conf", "theme/*.html", "templates/*.txt", "templates/*.html", "templates/*.css", "templates/*.js", "templates/christmas-*.png", "templates/season-*.png", "templates/hub_book_sphinx/*.html"]

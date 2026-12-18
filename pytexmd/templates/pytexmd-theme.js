@@ -12,44 +12,46 @@
     return "fall";
   }
 
-  document.addEventListener("DOMContentLoaded", () => {
-    if (document.querySelector(".pytexmd-hub-nav")) return;
+  if (document.querySelector(".pytexmd-hub-nav")) return;
+
+  const choices = [
+    ["seasonal", "Seasonal"],
+    ["light", "Light"],
+    ["dark", "Dark"],
+    ...(preview ? seasons.map(season => [season, season[0].toUpperCase() + season.slice(1)]) : []),
+  ];
+  let selected = "seasonal";
+  try {
+    const saved = localStorage.getItem(storageKey);
+    if (choices.some(([value]) => value === saved)) selected = saved;
+  } catch { /* Storage is optional. */ }
+
+  const controls = [];
+  function applyTheme() {
+    const body = document.body;
+    const season = selected === "seasonal" ? seasonFor(new Date())
+      : seasons.includes(selected) ? selected : "";
+    body.dataset.theme = selected === "dark" ? "dark" : "light";
+    if (season) body.dataset.pytexmdSeason = season;
+    else delete body.dataset.pytexmdSeason;
+    for (const control of controls) {
+      control.value = selected;
+      const seasonal = control.querySelector('option[value="seasonal"]');
+      const seasonName = season && season[0].toUpperCase() + season.slice(1);
+      seasonal.textContent = selected === "seasonal" && seasonName
+        ? "Seasonal: " + seasonName : "Theme: Seasonal";
+    }
+  }
+
+  // This script runs at the start of the body, while the page is still empty.
+  applyTheme();
+
+  function mountHeader() {
     const header = document.querySelector(".page > .mobile-header");
     if (header) {
       header.parentElement.before(header);
       document.body.classList.add("pytexmd-reader-header");
-      window.pytexmdConfigureNavigation(header);
     }
-
-    const choices = [
-      ["seasonal", "Seasonal"],
-      ["light", "Light"],
-      ["dark", "Dark"],
-      ...(preview ? seasons.map(season => [season, season[0].toUpperCase() + season.slice(1)]) : []),
-    ];
-    let selected = "seasonal";
-    try {
-      const saved = localStorage.getItem(storageKey);
-      if (choices.some(([value]) => value === saved)) selected = saved;
-    } catch { /* Storage is optional. */ }
-
-    const controls = [];
-    function applyTheme() {
-      const body = document.body;
-      const season = selected === "seasonal" ? seasonFor(new Date())
-        : seasons.includes(selected) ? selected : "";
-      body.dataset.theme = selected === "dark" ? "dark" : "light";
-      if (season) body.dataset.pytexmdSeason = season;
-      else delete body.dataset.pytexmdSeason;
-      for (const control of controls) {
-        control.value = selected;
-        const seasonal = control.querySelector('option[value="seasonal"]');
-        const seasonName = season && season[0].toUpperCase() + season.slice(1);
-        seasonal.textContent = selected === "seasonal" && seasonName
-          ? "Seasonal: " + seasonName : "Theme: Seasonal";
-      }
-    }
-
     document.querySelectorAll(".theme-toggle-container .theme-toggle").forEach(button => {
       const control = document.createElement("select");
       control.className = "pytexmd-theme-toggle";
@@ -63,10 +65,16 @@
       button.replaceWith(control);
       controls.push(control);
     });
-
     applyTheme();
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) applyTheme();
-    });
+  }
+
+  // The theme template calls this immediately after Furo's header is parsed.
+  window.pytexmdMountHeader = mountHeader;
+  document.addEventListener("DOMContentLoaded", () => {
+    mountHeader();
+    window.pytexmdConfigureNavigation(document.querySelector(".pytexmd-reader-header > .mobile-header"));
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) applyTheme();
   });
 })();

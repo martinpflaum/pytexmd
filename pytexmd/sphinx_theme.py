@@ -21,16 +21,13 @@ def sphinx_theme_assets():
 def _configure_assets(app):
     if app.builder.format != "html" or app.config.html_theme != "pytexmd":
         return
-    options = app.config.html_theme_options
     app.config.html_static_path = [
         *app.config.html_static_path,
         *(str(path) for path in sphinx_theme_assets()),
     ]
     app.add_css_file("pytexmd.css")
     app.add_css_file("pytexmd-hide-outline.css")
-    preview = {"data-preview-seasons": "true"} if options.get("pytexmd_preview_seasons", False) else {}
     app.add_js_file("pytexmd-navigation.js")
-    app.add_js_file("pytexmd-theme.js", **preview)
     app.add_js_file("pytexmd-lists.js", defer="defer")
 
 

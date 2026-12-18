@@ -31,12 +31,13 @@ for (const [index, path] of process.argv.slice(2).entries()) {
       MutationObserver: class { observe() {} } };
     visibility.length = 0;
     root.dataset.theme = body.dataset.theme = saved || "auto";
-    if (!book) {
-      const template = fs.readFileSync(pathModule.join(pathModule.dirname(path), "hub_index.html"), "utf8");
-      vm.runInNewContext(template.match(/<script>([\s\S]*?)<\/script>/)[1], context);
-    }
+    document.currentScript = { dataset: { hubTheme: book ? "book" : "landing" } };
+    vm.runInNewContext(fs.readFileSync(pathModule.join(pathModule.dirname(path), "hub-theme-init.js"), "utf8"), context);
+    const early = { theme: (book ? body : root).dataset.theme, season: (book ? body : root).dataset.pytexmdSeason };
     if (book) vm.runInNewContext(fs.readFileSync(pathModule.join(pathModule.dirname(path), "pytexmd-navigation.js"), "utf8"), context);
     vm.runInNewContext(script, context);
+    assert.equal((book ? body : root).dataset.theme, early.theme);
+    assert.equal((book ? body : root).dataset.pytexmdSeason, early.season);
   }
   const target = book ? body : root;
   for (const [day, saved, expected] of [
@@ -82,6 +83,9 @@ for (const [index, path] of process.argv.slice(2).entries()) {
     ["2025-10-15", "fall"],
   ]) {
     date = day;
+    run("seasonal");
+    assert.equal(target.dataset.theme, "light");
+    assert.equal(target.dataset.pytexmdSeason, season);
     listeners.storage({key: "theme", newValue: "seasonal"});
     assert.equal(target.dataset.theme, "light");
     assert.equal(target.dataset.pytexmdSeason, season);

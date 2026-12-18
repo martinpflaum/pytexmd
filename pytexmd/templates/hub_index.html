@@ -6,15 +6,7 @@
   <meta name="description" content="XXTAGLINEXX">
   <meta name="color-scheme" content="light dark">
   <title>XXTITLEXX</title>
-  <script>
-    const now = new Date();
-    const christmasAvailable = now.getMonth() === 11 && now.getDate() <= 26;
-    let theme;
-    try { theme = localStorage.getItem("theme"); } catch (error) { /* Storage is optional. */ }
-    const defaultTheme = christmasAvailable && now.getDate() >= 24 ? "christmas" : "auto";
-    document.documentElement.dataset.theme = theme === "christmas" && !christmasAvailable
-      ? "auto" : theme || defaultTheme;
-  </script>
+  <script src="_static/hub-theme-init.js" data-hub-theme="landing"></script>
   <link rel="stylesheet" href="_static/hub.css">
   <script src="_static/hub.js" defer></script>
 </head>

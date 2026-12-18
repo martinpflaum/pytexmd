@@ -42,7 +42,7 @@ def _copy_assets(app, exception):
     if exception is None and app.builder.format == "html":
         static = Path(app.outdir) / "_static"
         static.mkdir(parents=True, exist_ok=True)
-        for name in ("hub-book.css", "hub-book.js", "pytexmd-reading.css", "pytexmd-lists.css",
+        for name in ("hub-book.css", "hub-book.js", "hub-theme-init.js", "pytexmd-reading.css", "pytexmd-lists.css",
                      "pytexmd-lists.js", "seasonal-theme.css", "pytexmd-navigation.js"):
             copy_asset_file(str(_TEMPLATES / name), str(static / name))
         for asset in _TEMPLATES.glob("christmas-*"):

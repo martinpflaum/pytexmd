@@ -85,6 +85,7 @@ class HubTests(unittest.TestCase):
             self.assertIn('href="https://example.test/source"', header)
             self.assertIn('href="#books">Browse the collection</a>', landing)
             self.assertTrue((output / "_static" / "hub.js").is_file())
+            self.assertLess(landing.index("hub-theme-init.js"), landing.index("hub.css"))
             self.assertFalse((root / "conf-must-not-execute").exists())
             self.assertFalse((projects / "conf-must-not-execute").exists())
 
@@ -96,6 +97,7 @@ class HubTests(unittest.TestCase):
             self.assertNotIn('class="pytexmd-hub-toc"', page)
             self.assertEqual(page.count('class="pytexmd-hub-theme-toggle"'), 1)
             self.assertEqual(page.count("hub-book.js"), 1)
+            self.assertLess(page.index("hub-theme-init.js"), page.index('class="pytexmd-hub-nav"'))
             self.assertIn('Compiled to HTML with <a href="https://github.com/martinpflaum/pytexmd">PyTeXmd</a>', page)
             self.assertNotIn('class="theme-toggle"', page)
             self.assertNotIn('class="pytexmd-hub-index"', page)

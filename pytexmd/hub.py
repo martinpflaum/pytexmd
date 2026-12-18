@@ -209,6 +209,7 @@ def _inject_book_chrome(
     hub_href: str,
     book_href: str,
     css_href: str,
+    theme_init_href: str,
     script_hrefs: Iterable[str],
     hub_title: str,
     book_title: str,
@@ -234,7 +235,14 @@ def _inject_book_chrome(
     source = re.sub(r'<nav class="pytexmd-hub-nav".*?</nav>', "", source, count=1, flags=re.DOTALL)
     source = re.sub(r'<link rel="stylesheet" href="[^"]*/hub-book\.css">\s*', "", source, count=1)
     source = re.sub(
-        r'<script\b(?=[^>]*\bsrc="[^"]*/(?:hub-book|pytexmd-lists)\.js(?:[?#][^"]*)?")[^>]*>\s*</script>\s*',
+        r'<script\b(?=[^>]*\bsrc="[^"]*/(?:hub-book|hub-theme-init|pytexmd-theme|pytexmd-lists)\.js(?:[?#][^"]*)?")[^>]*>\s*</script>\s*',
+        "",
+        source,
+    )
+    # Older Furo pages initialize the theme in an inline body script. Replace
+    # that initialization so it cannot overwrite the hub's saved season.
+    source = re.sub(
+        r'<script>\s*document\.body\.dataset\.theme\s*=\s*localStorage\.getItem\("theme"\)\s*\|\|\s*"auto";\s*</script>',
         "",
         source,
     )
@@ -272,7 +280,8 @@ def _inject_book_chrome(
         source = source[:head.start()] + stylesheet + "\n" + scripts + source[head.start():]
     body = re.search(r"<body(?:\s[^>]*)?>", source, flags=re.IGNORECASE)
     if body:
-        source = source[:body.end()] + "\n" + navigation + source[body.end():]
+        theme_init = f'<script src="{html.escape(theme_init_href, quote=True)}"></script>\n'
+        source = source[:body.end()] + "\n" + theme_init + navigation + source[body.end():]
     return source
 
 
@@ -472,6 +481,7 @@ def _copy_book(
             hub_href=_relative_url(output / "index.html", page.parent),
             book_href=_relative_url(destination / "index.html", page.parent),
             css_href=_relative_url(css_path, page.parent),
+            theme_init_href=_relative_url(output / "_static" / "hub-theme-init.js", page.parent),
             script_hrefs=(_relative_url(path, page.parent) for path in script_paths),
             hub_title=hub_title,
             book_title=project.title,
@@ -559,6 +569,7 @@ def generate_hub(
         (static / css).write_text(_read_template(css) + "\n" + custom_css, encoding="utf-8")
     shutil.copyfile(_TEMPLATE_DIR / "pytexmd-reading.css", static / "pytexmd-reading.css")
     shutil.copyfile(_TEMPLATE_DIR / "pytexmd-navigation.js", static / "pytexmd-navigation.js")
+    shutil.copyfile(_TEMPLATE_DIR / "hub-theme-init.js", static / "hub-theme-init.js")
     shutil.copyfile(_TEMPLATE_DIR / "seasonal-theme.css", static / "seasonal-theme.css")
     logo = None
     if logo_source is not None:

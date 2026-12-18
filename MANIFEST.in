@@ -4,3 +4,4 @@ recursive-include pytexmd/templates *.txt *.html *.css *.js
 include pytexmd/templates/christmas-*.png
 include pytexmd/templates/season-*.png
 include pytexmd/theme/theme.conf
+include pytexmd/theme/*.html

@@ -58,6 +58,8 @@ class SphinxLayoutTests(unittest.TestCase):
             page = output / "index.html"
             html = page.read_text(encoding="utf-8")
             self.assertIn("_static/pytexmd-theme.js", html)
+            self.assertLess(html.index("_static/pytexmd-theme.js"), html.index('<div class="page">'))
+            self.assertLess(html.index("pytexmdMountHeader"), html.index('class="sidebar-sticky"'))
             self.assertIn('<span style="color: red"> Change signature. </span></p>', html)
             self.assertIn('<p>Ordinary paragraph.', html)
             self.assertIn('<span style="color: blue">Blue text</span>', html)
@@ -97,6 +99,19 @@ document.addEventListener("DOMContentLoaded", () => {
     document.body.dataset.pytexmdSeason].join(",");
 });
 </script>"""
+                html = html.replace(
+                    "<body>",
+                    '<body><script>localStorage.setItem("pytexmd-reading-theme", "dark");</script>',
+                ).replace(
+                    'src="_static/pytexmd-theme.js"></script>',
+                    'src="_static/pytexmd-theme.js"></script>'
+                    '<script>document.body.dataset.earlyTheme = document.body.dataset.theme;</script>',
+                ).replace(
+                    'window.pytexmdMountHeader?.();</script>',
+                    'window.pytexmdMountHeader?.();</script>'
+                    '<script>document.body.dataset.earlyHeader = String(!!document.querySelector('
+                    '"body > .mobile-header select.pytexmd-theme-toggle"));</script>',
+                )
                 page.write_text(html.replace("</body>", script + "</body>"), encoding="utf-8")
                 result = subprocess.run(
                     [browser, "--headless=new", "--disable-gpu", "--no-sandbox",
@@ -114,6 +129,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 parser = ResultsParser()
                 parser.feed(result.stdout)
+                self.assertIn('data-early-theme="dark"', result.stdout)
+                self.assertIn('data-early-header="true"', result.stdout)
                 self.assertIn('data-theme-options="seasonal,light,dark"', result.stdout)
                 self.assertRegex(result.stdout, r'data-theme-switch="dark,light,(winter|christmas|spring|summer|fall)"')
                 geometry = json.loads(parser.geometry)
