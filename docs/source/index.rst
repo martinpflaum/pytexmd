@@ -5,6 +5,9 @@ PyTeXmd converts LaTeX books and articles to MyST Markdown and HTML.
 Use the theme menu to preview Seasonal, Light, Dark, or any of the five
 seasonal designs. Seasonal follows the calendar.
 
+`GitHub repository <https://github.com/martinpflaum/pytexmd>`_ ·
+`PyPI package <https://pypi.org/project/pytexmd/>`_
+
 .. toctree::
    :caption: Guides
    :maxdepth: 1
@@ -24,3 +27,10 @@ seasonal designs. Seasonal follows the calendar.
    :titlesonly:
 
    pytexmd
+
+.. toctree::
+   :caption: Project
+   :maxdepth: 1
+
+   GitHub repository <https://github.com/martinpflaum/pytexmd>
+   PyPI package <https://pypi.org/project/pytexmd/>

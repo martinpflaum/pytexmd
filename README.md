@@ -1,42 +1,26 @@
 # PyTeXmd
 
-Pytexmd is a Python package designed to translate LaTeX documents to Markdown MyST and HTML. It provides utilities for filtering content, loading files, and integrating with Sphinx documentation. 
+PyTeXmd converts LaTeX books and articles to MyST Markdown and HTML. It
+provides a Python API and command-line tools for conversion, Sphinx website
+generation, and hosting libraries of mathematical documents.
 
-## Numbering
-
-By default, PyTeXmd preserves manually supplied numbers rather than inserting its own:
-
-```latex
-\section{2 Background}
-\begin{theorem}[2.3]
-The statement.
-\end{theorem}
-\begin{equation}
-x = 1 \tag{2.4}
-\end{equation}
-```
-
-The theorem's optional title, the equation's `\tag`, and the section title are preserved verbatim.
-
-For an existing LaTeX book, pass `latex_numbering=True` to `pytexmd.process_file` to carry common section, theorem, equation, figure, and table counters into MyST before splitting it into pages. This mode handles shared theorem counters, `\numberwithin`, appendix prefixes, counter adjustments, and explicit equation tags; it does not run arbitrary TeX counter code.
-
-## External References
-
-For `\externaldocument[prefix-]{chapter}`, PyTeXmd reads literal `\newlabel` numbers from `chapter.aux` alongside the input file when available. It does not execute TeX or infer numbers from source. An explicit HTTP(S) URL in `\externaldocument[prefix-]{chapter}[https://example.org/chapter.pdf]` is linked only when the auxiliary record also contains a hyperref anchor. Without a usable URL, the imported number is displayed as plain text. Local labels take precedence.
-
-Projects with a published identifier index can opt in to links by passing `external_label_file` to `pytexmd.process_file` (UTF-8 CSV rows `identifier,full-label`, with `#` comments) and `external_url_template` (HTTP(S), containing exactly one `{id}`). For example, the Stacks Project checkout provides `tags/tags`; pass that file and the URL template `https://stacks.math.columbia.edu/tag/{id}`. These links display the identifier as `Tag ...` unless an auxiliary number is available. Duplicate labels and unsupported auxiliary records are not guessed. References without usable metadata remain unresolved.
+**[Read the full documentation](https://pytexmd.readthedocs.io/en/latest/)** ·
+[PyPI](https://pypi.org/project/pytexmd/) ·
+[GitHub](https://github.com/martinpflaum/pytexmd)
 
 ## Documentation
 
-- **Full Documentation**: [pytexmd.readthedocs.io](https://pytexmd.readthedocs.io/en/latest/index.html)
-- **GitHub Repository**: [github.com/martinpflaum/pytexmd](https://github.com/martinpflaum/pytexmd)
+- [Convert LaTeX with Python or the CLI](https://pytexmd.readthedocs.io/en/latest/code_usage.html)
+- [Publish websites on GitLab Pages](https://pytexmd.readthedocs.io/en/latest/hosting.html)
+- [Mathematical showcase](https://pytexmd.readthedocs.io/en/latest/showcase.html) — rendered theorems, equations, tables, TikZ diagrams, and theme previews
+- [API reference](https://pytexmd.readthedocs.io/en/latest/pytexmd.html)
 
 ## Installation
 
-To install the required dependencies for pytexmd, run:
+Install PyTeXmd from PyPI. The package supports Python 3.11 and newer.
 
 ```bash
-pip install -r requirements.txt
+pip install --upgrade pytexmd
 ```
 
 TikZ image generation also requires external TeX tools:
@@ -63,50 +47,62 @@ with Python 3.11 and 3.13. Generated section filenames avoid Windows device
 names, while metadata and bibliography filenames are emitted as safe Python
 literals in Sphinx configuration.
 
-## Build a Sphinx website
+## Convert LaTeX with Python or the CLI
 
-Convert a LaTeX entry file and build the generated project with Sphinx.
-
-```bash
-pytexmd path/to/main.tex output/site --depth 3 --project_name "My Project"
-sphinx-build -M html output/site/source output/site/build
-```
-
-You can also run the converter with `python -m pytexmd.cli`.
-
-To publish a single article, including its bibliography, on one HTML page:
+Build a single article or a book with separate chapter and section pages.
 
 ```bash
-pytexmd paper.tex output/paper --article
+pytexmd paper.tex build/paper --article
+pytexmd book.tex build/book --depth 3 --latex-numbering --html --project_name "My Book"
 ```
 
-Article mode builds `output/paper/build/html/index.html` and uses LaTeX
-numbering. Pass `--pdf-aux-file path/to/paper.aux` to use literal label
-numbers from the matching PDF build. In Python, call
-`process_file(..., single_page=True)` and then `make_html(output_folder)`.
+The generated HTML starts at `build/paper/build/html/index.html` or
+`build/book/build/html/index.html`. The corresponding Sphinx sources live in
+each output directory's `source/` folder.
 
-The Markdown and Sphinx sources are written to `output/site/source`. The HTML
-entry point is `output/site/build/html/index.html`. TikZ diagrams are rendered
-through `sphinxcontrib-tikz` when a supported TeX installation and converter are
-available.
+### Python API
+
+```python
+from pytexmd.core import process_file
+from pytexmd.sphinx_doc import make_html
+
+process_file("book.tex", "build/book", depth=3, project_name="My Book",
+             latex_numbering=True)
+make_html("build/book", raise_on_error=True)
+
+process_file("paper.tex", "build/paper", single_page=True)
+make_html("build/paper", raise_on_error=True)
+```
+
+Pass `pdf_aux_file="paper.aux"` in Python or `--pdf-aux-file paper.aux` on
+the CLI to use literal reference numbers from the matching PDF build.
+
+### Use the PyTeXmd Sphinx theme
+
+Install PyTeXmd in your Sphinx build environment and select the theme in
+`conf.py`.
+
+```python
+extensions = ["pytexmd.sphinx_theme"]  # retain your other extensions
+html_theme = "pytexmd"
+```
+
+The reading theme offers Seasonal, Light, and Dark modes. Seasonal follows
+the local calendar with winter, Christmas, spring, summer, and autumn
+designs. Set `html_theme_options = {"pytexmd_preview_seasons": True}` to
+preview every seasonal theme throughout the year.
+
+## Publish websites and hubs
+
+The [GitLab Pages hosting guide](https://pytexmd.readthedocs.io/en/latest/hosting.html)
+includes pipeline examples for standalone articles, books, and libraries.
 
 ### Combine Sphinx projects into one website
 
-`pytexmd-hub` imports existing Sphinx HTML builds into a standalone static
-website with a documentation-style landing page, coordinated light, dark, and Christmas
-themes, and a persistent link back to the hub on every book page. The hub's
-**Theme** button cycles through light and dark, with Christmas added during its seasonal window, and shares its
-preference with Furo's book theme toggle. It accepts Sphinx project roots,
-`build/html` directories, or a directory containing several projects:
-
-Hub and book backgrounds also use subtle seasonal accents on December 1-26
-and from Good Friday through Easter Monday (Western Gregorian Easter), inclusive.
-Dates use the visitor's local calendar and refresh when the page becomes visible;
-the selected theme is unchanged. Christmas can be selected December 1-26
-inclusive. Outside that window, a saved Christmas preference displays Auto.
-From December 24-26, Christmas is the startup theme for visitors without a
-saved choice, and a small Santa hat appears in the navigation. These dates
-use the visitor's local time.
+`pytexmd-hub` imports existing Sphinx HTML builds into a static library
+website with shared reading themes and navigation back to the hub. It accepts
+Sphinx project roots, `build/html` directories, or a directory containing
+several projects.
 
 ```bash
 pytexmd-hub path/to/sites --output path/to/website --config path/to/hub.json
@@ -280,6 +276,32 @@ Furo HTML pages, not other themes or non-HTML output. It overrides Furo's
 itself. Existing Furo announcements are retained. The hub importer remains a
 separate postprocessing workflow; avoid combining it with this extension.
 
+## Numbering
+
+By default, PyTeXmd preserves manually supplied numbers rather than inserting its own:
+
+```latex
+\section{2 Background}
+\begin{theorem}[2.3]
+The statement.
+\end{theorem}
+\begin{equation}
+x = 1 \tag{2.4}
+\end{equation}
+```
+
+The theorem's optional title, the equation's `\tag`, and the section title are preserved verbatim.
+
+For an existing LaTeX book, pass `latex_numbering=True` to `pytexmd.process_file` to carry common section, theorem, equation, figure, and table counters into MyST before splitting it into pages. This mode handles shared theorem counters, `\numberwithin`, appendix prefixes, counter adjustments, and explicit equation tags; it does not run arbitrary TeX counter code.
+
+## External References
+
+For `\externaldocument[prefix-]{chapter}`, PyTeXmd reads literal `\newlabel` numbers from `chapter.aux` alongside the input file when available. It does not execute TeX or infer numbers from source. An explicit HTTP(S) URL in `\externaldocument[prefix-]{chapter}[https://example.org/chapter.pdf]` is linked only when the auxiliary record also contains a hyperref anchor. Without a usable URL, the imported number is displayed as plain text. Local labels take precedence.
+
+Projects with a published identifier index can opt in to links by passing `external_label_file` to `pytexmd.process_file` (UTF-8 CSV rows `identifier,full-label`, with `#` comments) and `external_url_template` (HTTP(S), containing exactly one `{id}`). For example, the Stacks Project checkout provides `tags/tags`; pass that file and the URL template `https://stacks.math.columbia.edu/tag/{id}`. These links display the identifier as `Tag ...` unless an auxiliary number is available. Duplicate labels and unsupported auxiliary records are not guessed. References without usable metadata remain unresolved.
+
+## Graphics and TikZ
+
 Inkscape PDF+LaTeX figures referenced with `\import{directory}{figure.pdf_tex}`
 or `\input{figure.pdf_tex}` are not compiled by default. A warning and a visible
 placeholder are produced, with a clearly marked companion SVG or PDF if available;
@@ -309,7 +331,7 @@ first page unless `\includegraphics[page=N]{...}` selects another. If conversion
 fails, PyTeXmd warns and keeps the PDF reference, which browsers may not display
 as an inline image.
 
-### Project Files
+## Project files
 
 PyTeXmd recursively inventories these extensions below the entry file's folder:
 
@@ -331,7 +353,7 @@ they are not currently copied merely because they were found. Commands such as
 parsed as dependency declarations; matching files can still appear because of
 the recursive extension scan.
 
-### LaTeX filter coverage
+## LaTeX filter coverage
 
 The conversion pipeline includes the following additional filters:
 
