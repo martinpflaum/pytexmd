@@ -450,7 +450,7 @@ def _copy_book(
 ) -> None:
     shutil.copytree(project.html_dir, destination)
     css_path = output / "_static" / "hub-book.css"
-    script_paths = [output / "_static" / name for name in ("hub-book.js", "pytexmd-lists.js")]
+    script_paths = [output / "_static" / name for name in ("pytexmd-navigation.js", "hub-book.js", "pytexmd-lists.js")]
     variant_cache: dict[Path, bool] = {}
     for page in destination.rglob("*.html"):
         try:
@@ -558,6 +558,8 @@ def generate_hub(
     for css in ("hub.css", "hub-book.css"):
         (static / css).write_text(_read_template(css) + "\n" + custom_css, encoding="utf-8")
     shutil.copyfile(_TEMPLATE_DIR / "pytexmd-reading.css", static / "pytexmd-reading.css")
+    shutil.copyfile(_TEMPLATE_DIR / "pytexmd-navigation.js", static / "pytexmd-navigation.js")
+    shutil.copyfile(_TEMPLATE_DIR / "seasonal-theme.css", static / "seasonal-theme.css")
     logo = None
     if logo_source is not None:
         logo = static / f"hub-logo{logo_source.suffix.lower()}"
@@ -568,6 +570,8 @@ def generate_hub(
     for asset in _TEMPLATE_DIR.glob("pytexmd-lists.*"):
         shutil.copyfile(asset, static / asset.name)
     for asset in _TEMPLATE_DIR.glob("christmas-*"):
+        shutil.copyfile(asset, static / asset.name)
+    for asset in _TEMPLATE_DIR.glob("season-*.png"):
         shutil.copyfile(asset, static / asset.name)
 
     entries = []

@@ -536,3 +536,52 @@ Steen, L.~A. \& Seebach, Jr., J.~A. (1995).
         entry = parse_string(result, "bibtex").entries["key"]
         self.assertEqual([person.last_names[0] for person in entry.persons["author"]], ["Steen", "Seebach"])
         self.assertEqual(entry.fields["note"], "Dover.")
+
+    def test_inline_bibliography_is_rendered_in_the_article(self):
+        from pytexmd.sphinx_doc import make_html
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "paper.tex"
+            (root / "unused.bib").write_text("@misc{unrelated, title={Unrelated work}}", encoding="utf-8")
+            source.write_text(r"""\documentclass{article}
+\begin{document}
+See \cite{cited}.
+\begin{thebibliography}{9}
+\bibitem{cited} A. Author. \emph{The cited book}. Example Press.
+\bibitem{other} B. Author. Another reference.
+\end{thebibliography}
+\end{document}""", encoding="utf-8")
+            output = root / "site"
+            process_file(str(source), str(output), single_page=True)
+            html = make_html(str(output), raise_on_error=True)
+            page = (html / "index.html").read_text(encoding="utf-8")
+            self.assertIn("The cited book", page)
+            self.assertIn("Another reference", page)
+            self.assertIn('href="#id', page)
+            self.assertNotIn("unresolved", page)
+            self.assertNotIn("bibitem", page)
+            self.assertNotIn("Unrelated work", page)
+
+    def test_bibtex_metadata_takes_precedence_over_compiled_entries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "article.tex"
+            source.write_text(r"""\begin{document}
+See \cite{same,fallback}.
+\bibliography{catalog}
+\end{document}""", encoding="utf-8")
+            (root / "catalog.bib").write_text(
+                "@misc{same, title={Original Title}, author={Jane Author}, year={2026}}",
+                encoding="utf-8",
+            )
+            (root / "article.bbl").write_text(r"""\begin{thebibliography}{9}
+\bibitem{same} Old compiled text.
+\bibitem{fallback} A reference supplied only by the compiled bibliography.
+\end{thebibliography}""", encoding="utf-8")
+            output = root / "site"
+            process_file(str(source), str(output), single_page=True)
+            bibliography = (output / "source" / "article.bbl.bib").read_text(encoding="utf-8")
+            self.assertIn("fallback", bibliography)
+            self.assertNotIn("Old compiled text", bibliography)
+            self.assertIn("Original Title", (output / "source" / "catalog.bib").read_text(encoding="utf-8"))

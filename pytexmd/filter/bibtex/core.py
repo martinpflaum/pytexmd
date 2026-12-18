@@ -26,13 +26,13 @@ from ..splitting import (
 
 def _clean(text: str) -> str:
     """Strip LaTeX markup, leaving plain text suitable for a .bib field value."""
+    # Strip command names while their argument braces still delimit them.
+    text = re.sub(r'\\[a-zA-Z]+\*?', ' ', text)
     # Iteratively unwrap nested braces: {text} → text
     prev = None
     while prev != text:
         prev = text
         text = re.sub(r'\{([^{}]*)\}', r'\1', text)
-    # Remove LaTeX commands (e.g. \em, \textbf, \protect)
-    text = re.sub(r'\\[a-zA-Z]+\*?', ' ', text)
     # Remove remaining lone backslashes
     text = text.replace('\\', '')
     return re.sub(r'\s+', ' ', text).strip()
@@ -162,6 +162,7 @@ class BibItem(Element):
     def __init__(self, key: str, body: str, parent: Optional[Element]):
         super().__init__(body, parent)
         self.key = key
+        self._has_blocks = bool(re.search(r'\\newblock\b', body))
         # Parse author + year from the preamble (text before first \newblock)
         preamble = re.split(r'\\newblock\b', body, maxsplit=1)[0].strip()
         year_m = re.search(r'\((\d{4}[a-z]?)\)', preamble)
@@ -213,6 +214,9 @@ class BibItem(Element):
         if self._year:
             lines.append(f'  year = {{{self._year}}},')
         details = " ".join(block.plain_text() for block in newblocks[1:]).strip()
+        if not self._has_blocks:
+            lines = [f'@misc{{{self.key},']
+            details = _clean(self._modifiable_content)
         if details:
             lines.append(f'  note = {{{details}}},')
         lines.append('}')

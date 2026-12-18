@@ -223,8 +223,12 @@ class BookCommandSearcher(core.Searcher):
             document.title_metadata.setdefault(name, args[0])
         elif name == "bibliographystyle":
             document.bibliography_style = args[0].strip().lower()
-        elif name == "nocite" and args[0].strip() == "*":
-            document.bibliography_show_all = True
+        elif name == "nocite":
+            keys = [key.strip() for key in args[0].split(",") if key.strip()]
+            if "*" in keys:
+                document.bibliography_show_all = True
+            else:
+                document.bibliography_extra_keys.extend(keys)
         return before, core.RawText("", parent), rest
 
 

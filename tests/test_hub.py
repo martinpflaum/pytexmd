@@ -187,8 +187,9 @@ class HubTests(unittest.TestCase):
         self.assertNotIn('content: "Book home"', css)
         self.assertIn('.sidebar-brand { display: none; }', css)
         self.assertNotIn('.pytexmd-hub-book { display: none;', css)
-        self.assertIn('margin-right: 1rem;', css)
-        self.assertIn('margin-left: 1rem;', css)
+        reading = (Path(__file__).parents[1] / "pytexmd/templates/pytexmd-reading.css").read_text(encoding="utf-8")
+        self.assertIn('margin-right: 1rem;', reading)
+        self.assertIn('margin-left: 1rem;', reading)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js is required for JavaScript behavior tests")
     def test_seasonal_calendar(self):
@@ -261,6 +262,7 @@ class HubTests(unittest.TestCase):
                 '</article><footer></footer></main>'
                 '<aside class="toc-drawer">Page contents</aside></div></div>'
                 '<script>Date = class extends Date { constructor() { super(2024, 11, 1); } };</script>'
+                f'<script src="{script.with_name("pytexmd-navigation.js").as_uri()}"></script>'
                 f'<script src="{script.as_uri()}"></script>'
                 f'<script src="{script.with_name("pytexmd-lists.js").as_uri()}"></script>'
                 '<script>const main = document.querySelector(".main");'

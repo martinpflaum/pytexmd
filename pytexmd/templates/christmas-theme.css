@@ -26,6 +26,8 @@
   --color-brand-content: var(--christmas-red);
   --color-link: var(--christmas-red);
   --color-link--hover: #61171f;
+  --color-api-name: var(--christmas-green);
+  --color-api-pre-name: #604d39;
   background: var(--christmas-paper);
 }
 
@@ -153,7 +155,7 @@
   display: block;
   width: 100%;
   flex: 0 0 100%;
-  aspect-ratio: 1440 / 300;
+  aspect-ratio: 2.5;
   background: url("christmas-snowdrifts.png") center bottom / 100% auto no-repeat;
   pointer-events: none;
 }

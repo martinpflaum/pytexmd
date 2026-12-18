@@ -35,6 +35,7 @@ for (const [index, path] of process.argv.slice(2).entries()) {
       const template = fs.readFileSync(pathModule.join(pathModule.dirname(path), "hub_index.html"), "utf8");
       vm.runInNewContext(template.match(/<script>([\s\S]*?)<\/script>/)[1], context);
     }
+    if (book) vm.runInNewContext(fs.readFileSync(pathModule.join(pathModule.dirname(path), "pytexmd-navigation.js"), "utf8"), context);
     vm.runInNewContext(script, context);
   }
   const target = book ? body : root;
@@ -72,6 +73,23 @@ for (const [index, path] of process.argv.slice(2).entries()) {
   for (const theme of ["light", "dark", "light"]) {
     clicks.click();
     assert.equal(target.dataset.theme, theme);
+  }
+  assert.equal(target.dataset.pytexmdSeason, "winter");
+  assert.equal(stored, "seasonal");
+  for (const [day, season] of [
+    ["2025-03-15", "spring"],
+    ["2025-07-15", "summer"],
+    ["2025-10-15", "fall"],
+  ]) {
+    date = day;
+    listeners.storage({key: "theme", newValue: "seasonal"});
+    assert.equal(target.dataset.theme, "light");
+    assert.equal(target.dataset.pytexmdSeason, season);
+    assert.equal(label.textContent, season[0].toUpperCase() + season.slice(1));
+    if (book) assert.equal(imageAttrs.src, "light.svg");
+    listeners.storage({key: "theme", newValue: "dark"});
+    assert.equal(target.dataset.theme, "dark");
+    assert.equal(target.dataset.pytexmdSeason, undefined);
   }
   date = "2024-11-30";
   listeners.storage({ key: "theme", newValue: "christmas" });

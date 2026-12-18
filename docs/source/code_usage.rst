@@ -45,8 +45,7 @@ Install PyTeXmd in the Sphinx build environment and select the theme in
 .. code-block:: python
 
    html_theme = "pytexmd"
-   html_theme_options = {"pytexmd_page_outline": True}
 
-PyTeXmd inherits Furo's templates. The option above shows Furo's page outline.
+PyTeXmd inherits Furo's templates and uses the site sidebar for navigation.
 Set ``pytexmd_preview_seasons`` to ``True`` to make every seasonal design
 selectable throughout the year.

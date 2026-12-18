@@ -1,5 +1,6 @@
 @import url("pytexmd-reading.css");
 @import url("christmas-theme.css");
+@import url("seasonal-theme.css");
 @import url("pytexmd-lists.css");
 
 :root {
@@ -138,31 +139,7 @@ label[for="__toc"] { display: none !important; }
 }
 /* The hub bar also owns the mobile navigation and theme controls. */
 .mobile-header { display: none !important; }
-.sidebar-drawer {
-  background: var(--hub-header);
-  border-right: 1px solid var(--hub-line);
-  backdrop-filter: blur(18px) saturate(125%);
-  -webkit-backdrop-filter: blur(18px) saturate(125%);
-}
 .sidebar-brand { display: none; }
-.sidebar-search-container,
-.sidebar-search-container:hover,
-.sidebar-search-container:focus-within {
-  overflow: hidden;
-  margin-right: 1rem;
-  margin-left: 1rem;
-  border: 1px solid var(--hub-line);
-  border-radius: 999px;
-  background: var(--hub-card) !important;
-}
-.sidebar-search-container:focus-within { border-color: var(--hub-accent-bright); }
-.sidebar-search {
-  border: 0 !important;
-  border-radius: 999px !important;
-  background: transparent !important;
-}
-.sidebar-tree .current > a,
-.sidebar-tree a:hover { color: var(--color-brand-primary); }
 
 /* Transparent TeX diagrams are usually drawn in black. Give them a quiet
    light backing in dark mode instead of inverting colored illustrations. */

@@ -35,17 +35,30 @@
   var label = button.querySelector("[data-theme-label]");
   function availableThemes() {
     return root.dataset.season === "christmas"
-      ? ["light", "dark", "christmas"] : ["light", "dark"];
+      ? ["light", "dark", "christmas"] : ["light", "dark", "seasonal"];
   }
 
   function normalized(value) {
+    if (value === "seasonal" && root.dataset.season === "christmas") return "christmas";
     return availableThemes().indexOf(value) === -1 ? "auto" : value;
+  }
+
+  function seasonalName() {
+    var month = new Date().getMonth();
+    return month === 11 || month < 2 ? "winter" : month < 5 ? "spring" : month < 8 ? "summer" : "fall";
+  }
+
+  function currentTheme() {
+    return normalized(root.dataset.pytexmdSeason ? "seasonal" : root.dataset.theme);
   }
 
   function apply(theme, persist) {
     theme = normalized(theme);
-    root.dataset.theme = theme;
-    var text = theme.charAt(0).toUpperCase() + theme.slice(1);
+    if (theme === "seasonal") root.dataset.pytexmdSeason = seasonalName();
+    else delete root.dataset.pytexmdSeason;
+    root.dataset.theme = theme === "seasonal" ? "light" : theme;
+    var name = theme === "seasonal" ? seasonalName() : theme;
+    var text = name.charAt(0).toUpperCase() + name.slice(1);
     if (label) label.textContent = text;
     button.setAttribute("aria-label", "Color theme: " + text + ". Activate to change.");
     if (persist) {
@@ -53,11 +66,11 @@
     }
   }
 
-  apply(root.dataset.theme, false);
+  apply(currentTheme(), false);
   button.addEventListener("click", function () {
     updateSeason();
     var themes = availableThemes();
-    var current = normalized(root.dataset.theme);
+    var current = currentTheme();
     var theme = current === "auto"
       ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "light" : "dark")
       : themes[(themes.indexOf(current) + 1) % themes.length];
@@ -68,6 +81,6 @@
     if (event.key === "theme" || event.key === null) apply(event.newValue, false);
   });
   document.addEventListener("visibilitychange", function () {
-    if (!document.hidden) apply(root.dataset.theme, false);
+    if (!document.hidden) apply(currentTheme(), false);
   });
 })();

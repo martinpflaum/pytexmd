@@ -19,6 +19,6 @@ exclude_patterns = ["modules.rst"]
 autodoc_member_order = "bysource"
 
 html_theme = "pytexmd"
-html_theme_options = {"pytexmd_preview_seasons": True, "pytexmd_page_outline": True}
+html_theme_options = {"pytexmd_preview_seasons": True}
 html_show_copyright = False
 html_title = "PyTeXmd Documentation"

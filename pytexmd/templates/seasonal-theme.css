@@ -1,0 +1,237 @@
+:is(:root, body)[data-pytexmd-season="winter"] {
+  --season-scene: url("season-winter.png");
+  --season-header: #344e5b;
+  --season-paper: #fbf3e7;
+  --season-panel: #f0dfc8;
+  --season-link: #52636b;
+  --season-line: #b5a28a;
+  --season-heading: #334d59;
+}
+
+:is(:root, body)[data-pytexmd-season="spring"] {
+  --season-scene: url("season-spring.png");
+  --season-header: #435936;
+  --season-paper: #fdf6e5;
+  --season-panel: #eee8cf;
+  --season-link: #546337;
+  --season-line: #a4ac80;
+  --season-heading: #414932;
+}
+
+:is(:root, body)[data-pytexmd-season="summer"] {
+  --season-scene: url("season-summer.png");
+  --season-header: #79501f;
+  --season-paper: #fff3da;
+  --season-panel: #f6e1ba;
+  --season-link: #815018;
+  --season-line: #d3a75c;
+  --season-heading: #573718;
+}
+
+:is(:root, body)[data-pytexmd-season="fall"] {
+  --season-scene: url("season-fall.png");
+  --season-header: #793c22;
+  --season-paper: #fbecda;
+  --season-panel: #efd6b9;
+  --season-link: #884121;
+  --season-line: #bb895c;
+  --season-heading: #59351e;
+}
+
+body:is([data-pytexmd-season="winter"], [data-pytexmd-season="spring"],
+        [data-pytexmd-season="summer"], [data-pytexmd-season="fall"]) {
+  color-scheme: light;
+  --hub-paper: var(--season-paper);
+  --hub-card: var(--season-card);
+  --hub-header: var(--season-panel);
+  --season-card: color-mix(in srgb, var(--season-paper), white 35%);
+  --hub-secondary: var(--season-panel);
+  --hub-line: var(--season-line);
+  --hub-accent-bright: var(--season-link);
+  --color-background-primary: var(--season-paper);
+  --color-background-secondary: var(--season-panel);
+  --color-background-hover: var(--season-panel);
+  --color-background-border: var(--season-line);
+  --color-foreground-primary: #30251d;
+  --color-foreground-secondary: #584537;
+  --color-foreground-muted: #64503e;
+  --color-brand-primary: var(--season-link);
+  --color-brand-content: var(--season-link);
+  --color-link: var(--season-link);
+  --color-inline-code-background: var(--season-panel);
+  --color-code-background: color-mix(in srgb, var(--season-paper), var(--season-panel) 45%);
+  --color-code-foreground: var(--color-foreground-primary);
+  --color-api-name: var(--season-heading);
+  --color-api-pre-name: var(--color-foreground-secondary);
+  background: var(--season-paper);
+}
+
+body[data-pytexmd-season] .highlight {
+  background: var(--color-code-background);
+  color: var(--color-code-foreground);
+}
+
+body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .content :is(h1, h2, h3, h4) {
+  color: var(--season-heading);
+}
+
+@media screen {
+  body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) > .page {
+    min-height: calc(100dvh - var(--pytexmd-hub-height, 0px));
+  }
+
+  body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .page > .main {
+    flex-wrap: wrap;
+    align-content: space-between;
+  }
+
+  body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .page > .main::after {
+    content: "";
+    display: block;
+    flex: 0 0 100%;
+    aspect-ratio: 2.5;
+    background: var(--season-scene) center bottom / 100% auto no-repeat;
+    pointer-events: none;
+  }
+}
+
+/* The seasonal layouts use the same typography and chrome as Christmas. */
+body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .content article {
+  font-family: Georgia, "Times New Roman", serif;
+}
+body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .content article > section > h1:first-child {
+  min-height: 5rem;
+  padding: .25rem 0 .75rem;
+  border-bottom-color: var(--season-link);
+}
+body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) :is(.mobile-header, .pytexmd-hub-nav),
+:root[data-pytexmd-season] .top-nav {
+  background: var(--season-header);
+  border-bottom: 2px solid #d5ab61;
+  color: #fff8eb;
+  box-shadow: 0 3px 12px #542c2140;
+  font-family: Georgia, "Times New Roman", serif;
+}
+body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) :is(.mobile-header, .pytexmd-hub-nav) :is(a, label, .brand),
+:root[data-pytexmd-season] .top-nav :is(.wordmark, .top-nav-links > a) {
+  color: #fff8eb;
+}
+body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) :is(.pytexmd-theme-toggle, .pytexmd-hub-theme-toggle),
+:root[data-pytexmd-season] .theme-toggle {
+  border-color: var(--season-line);
+  background: var(--season-paper);
+  color: var(--season-heading);
+  font: 600 .82rem/1.2 Georgia, serif;
+}
+
+:root[data-pytexmd-season] {
+  --paper: var(--season-paper);
+  --ink: #30251d;
+  --muted: #584537;
+  --faint: #64503e;
+  --line: var(--season-line);
+  --accent: var(--season-link);
+  --accent-bright: var(--season-link);
+  --header: var(--season-panel);
+  --card: color-mix(in srgb, var(--season-paper), white 35%);
+  --card-solid: color-mix(in srgb, var(--season-paper), white 35%);
+  --secondary: var(--season-panel);
+  --button-bg: var(--season-header);
+  --button-ink: #fff8eb;
+  --glow-cyan: transparent;
+  --glow-rose: transparent;
+}
+@media screen {
+  :root[data-pytexmd-season] .site-footer::after {
+    content: "";
+    display: block;
+    width: 100%;
+    aspect-ratio: 2.5;
+    background: var(--season-scene) center bottom / 100% auto no-repeat;
+    pointer-events: none;
+  }
+}
+
+/* Seasonal colors and ornamentation are shared by the library and reader. */
+body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .content :is(h1, h2, h3, h4),
+:root[data-pytexmd-season] :is(.hero h1, .collection h2, .book h3) {
+  font-family: Georgia, "Times New Roman", serif;
+  color: var(--season-heading);
+}
+:root[data-pytexmd-season] .hero {
+  border-bottom: 1px solid var(--season-line);
+}
+:root[data-pytexmd-season] .book {
+  --card-accent: var(--season-header);
+}
+:root[data-pytexmd-season] .hero-mark {
+  order: 1;
+  flex: 0 0 clamp(10rem, 24vw, 19rem);
+  height: auto;
+  aspect-ratio: 3 / 2;
+  margin: 0 0 0 auto;
+  border: 0;
+  border-radius: 0;
+  background: var(--season-scene) right bottom / 250% auto no-repeat;
+  box-shadow: none;
+  backdrop-filter: none;
+  color: transparent;
+}
+body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .content article > section > h1:first-child {
+  position: relative;
+  padding-right: 7rem;
+  border-bottom-color: var(--season-line);
+}
+body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .content article > section > h1:first-child::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 7rem;
+  height: 5rem;
+  background: var(--season-scene) right bottom / 250% auto no-repeat;
+  pointer-events: none;
+}
+body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .admonition {
+  overflow: hidden;
+  border: 1px solid var(--season-line);
+  border-radius: .9rem;
+  background: var(--season-card);
+  color: var(--color-foreground-primary);
+  box-shadow: 0 .25rem .65rem #63401526;
+}
+body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .admonition > .admonition-title {
+  border-bottom: 3px solid var(--season-line);
+  background: var(--season-header);
+  color: #fff8eb;
+  font-family: Georgia, "Times New Roman", serif;
+}
+body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .admonition > .admonition-title::before {
+  background-color: currentColor;
+}
+@media (max-width: 46rem) {
+  :root[data-pytexmd-season] .hero-mark {
+    order: 0;
+    flex-basis: auto;
+    width: 9rem;
+    margin-inline: auto;
+  }
+  body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .content article > section > h1:first-child {
+    min-height: 3.5rem;
+    padding-right: 4.5rem;
+  }
+  body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .content article > section > h1:first-child::after {
+    width: 4.5rem;
+    height: 3.5rem;
+  }
+}
+@media print {
+  :root[data-pytexmd-season] .hero-mark,
+  body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .content article > section > h1:first-child::after {
+    display: none;
+  }
+  body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .content article > section > h1:first-child {
+    min-height: 0;
+    padding-right: 0;
+  }
+}

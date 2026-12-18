@@ -709,6 +709,11 @@ def split_document_to_files(document_md, output_folder, depth=2, output_suffix="
             f.write(f":style: {style}\n")
             if document_md.bibliography_show_all:
                 f.write(":all:\n")
+            elif document_md.bibliography_extra_keys:
+                f.write("\n")
+                for key in dict.fromkeys(document_md.bibliography_extra_keys):
+                    if re.fullmatch(r"[^\s`]+", key):
+                        f.write(key + "\n")
             f.write("```\n")
         print(f"Created: {refs_path}")
 

@@ -176,7 +176,7 @@ class DarkDiagramHubTests(unittest.TestCase):
 
     def test_static_navigation_auto_hides_with_accessible_fallbacks(self):
         templates = Path(__file__).parents[1] / "pytexmd" / "templates"
-        script = (templates / "hub-book.js").read_text(encoding="utf-8")
+        script = (templates / "pytexmd-navigation.js").read_text(encoding="utf-8")
         self.assertIn("var topThreshold = 80;", script)
         self.assertIn("if (delta !== 0)", script)
         self.assertIn("setNavigationHidden(delta > 0);", script)

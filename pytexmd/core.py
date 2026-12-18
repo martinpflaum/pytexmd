@@ -7,6 +7,7 @@ __all__ = ["process_file"]
 
 import os
 import json
+import re
 from pathlib import Path
 from pybtex.database.input.bibtex import Parser as BibtexParser, PybtexSyntaxError, UndefinedMacro
 from pybtex.exceptions import PybtexError
@@ -115,11 +116,16 @@ def process_file(
     # them to .bib format first so sphinxcontrib.bibtex can parse them.
     import shutil
     copied_bib_names: list[str] = []
-    for abs_path in latex_content.bib_files.values():
+    # Prefer authored metadata to compiled entries when both contain a key.
+    bibliography_files = sorted(latex_content.bib_files.values(),
+                                key=lambda path: Path(path).suffix.lower() == ".bbl")
+    for abs_path in bibliography_files:
         ext = os.path.splitext(abs_path)[1].lower()
         if ext == '.bbl':
             # Convert \begin{thebibliography} format → BibTeX database format
-            dest_name = os.path.splitext(os.path.basename(abs_path))[0] + '.bib'
+            dest_name = os.path.basename(abs_path) + '.bib'
+            while dest_name in copied_bib_names:
+                dest_name = "compiled-" + dest_name
             dest = os.path.join(source_folder, dest_name)
             try:
                 with open(abs_path, 'r', encoding='utf-8', errors='replace') as f:
@@ -139,6 +145,29 @@ def process_file(
                 print(f"Bibliography file copied: {dest}")
             except OSError as exc:
                 print(f"Warning: could not copy {abs_path}: {exc}")
+
+    inline_bibliographies = []
+
+    def extract_bibliography(match):
+        rendered = convert_bbl_to_bib(match[0])
+        if not rendered.strip():
+            return match[0]
+        inline_bibliographies.append(rendered)
+        keys = re.findall(r"^@misc\{([^,\s]+),", rendered, re.MULTILINE)
+        return r"\nocite{" + ",".join(keys) + "}"
+
+    file_string = re.sub(
+        r"\\begin\{thebibliography\}.*?\\end\{thebibliography\}",
+        extract_bibliography, file_string, flags=re.DOTALL,
+    )
+    if inline_bibliographies:
+        inline_name = "pytexmd-inline-references.bib"
+        while inline_name in copied_bib_names:
+            inline_name = "inline-" + inline_name
+        (Path(source_folder) / inline_name).write_text(
+            "\n\n".join(inline_bibliographies), encoding="utf-8"
+        )
+        copied_bib_names.append(inline_name)
 
     citation_keys = set()
     citation_keys_folded = set()
@@ -175,6 +204,8 @@ def process_file(
                 bibliography.to_file(path, bib_format="bibtex", encoding="utf-8")
         except (PybtexError, OSError, UnicodeError) as exc:
             print(f"Warning: could not parse bibliography {path}: {exc}; skipping file")
+            continue
+        if not bibliography.entries:
             continue
         citation_keys.update(bibliography.entries)
         citation_keys_folded.update(key.casefold() for key in bibliography.entries)

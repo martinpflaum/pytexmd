@@ -44,28 +44,44 @@
 
   function availableThemes() {
     return document.documentElement.dataset.season === "christmas"
-      ? ["light", "dark", "christmas"] : ["light", "dark"];
+      ? ["light", "dark", "christmas"] : ["light", "dark", "seasonal"];
+  }
+
+  function seasonalName() {
+    var month = new Date().getMonth();
+    return month === 11 || month < 2 ? "winter" : month < 5 ? "spring" : month < 8 ? "summer" : "fall";
   }
 
   function normalized(theme) {
+    if (theme === "seasonal" && document.documentElement.dataset.season === "christmas") return "christmas";
     return availableThemes().indexOf(theme) === -1 ? "auto" : theme;
   }
 
   function currentTheme() {
+    if (body.dataset.theme === "light" && body.dataset.pytexmdSeason) return normalized("seasonal");
     return normalized(body.dataset.theme);
+  }
+
+  function applyTheme(theme) {
+    theme = normalized(theme);
+    if (theme === "seasonal") body.dataset.pytexmdSeason = seasonalName();
+    else delete body.dataset.pytexmdSeason;
+    var displayed = theme === "seasonal" ? "light" : theme;
+    if (body.dataset.theme !== displayed) body.dataset.theme = displayed;
   }
 
   function effectiveTheme() {
     var theme = currentTheme();
     if (theme === "dark") return "dark";
     if (theme === "light") return "light";
-    if (theme === "christmas") return "light";
+    if (theme === "christmas" || theme === "seasonal") return "light";
     return colorScheme && colorScheme.matches ? "dark" : "light";
   }
 
   function updateThemeLabel() {
     if (!themeButton) return;
     var theme = currentTheme();
+    if (theme === "seasonal") theme = seasonalName();
     var text = theme.charAt(0).toUpperCase() + theme.slice(1);
     if (themeLabel) themeLabel.textContent = text;
     themeButton.setAttribute("aria-label", "Color theme: " + text + ". Activate to change.");
@@ -107,6 +123,9 @@
     if (body.dataset.theme === "christmas" && currentTheme() === "auto") {
       body.dataset.theme = "auto";
     }
+    if (body.dataset.theme === "seasonal" || body.dataset.pytexmdSeason) {
+      applyTheme(currentTheme());
+    }
     updateThemeLabel();
     updateDiagrams();
   }
@@ -119,7 +138,7 @@
       var theme = current === "auto"
         ? (effectiveTheme() === "dark" ? "light" : "dark")
         : themes[(themes.indexOf(current) + 1) % themes.length];
-      body.dataset.theme = theme;
+      applyTheme(theme);
       try { localStorage.setItem("theme", theme); } catch (error) { /* Storage may be disabled. */ }
       updateAll();
     });
@@ -138,7 +157,7 @@
   window.addEventListener("storage", function (event) {
     if (event.key === "theme" || event.key === null) {
       updateSeason();
-      body.dataset.theme = normalized(event.newValue);
+      applyTheme(event.newValue);
       updateAll();
     }
   });
@@ -146,53 +165,7 @@
     if (!document.hidden) updateAll();
   });
 
-  var topThreshold = 80;
-  var scrollTicking = false;
-
-  function scrollPosition() {
-    return Math.max(0, window.scrollY || window.pageYOffset || 0);
-  }
-
-  var lastScrollY = scrollPosition();
-
-  function setNavigationHidden(hidden) {
-    if (!navigation) return;
-    if (hidden) navigation.setAttribute("data-nav-hidden", "true");
-    else navigation.removeAttribute("data-nav-hidden");
-  }
-
-  function showNavigation() {
-    setNavigationHidden(false);
-    lastScrollY = scrollPosition();
-  }
-
-  function updateNavigation() {
-    scrollTicking = false;
-    if (!navigation) return;
-    var currentY = scrollPosition();
-    var focused = document.activeElement;
-    if (currentY <= topThreshold ||
-        (navigation.contains(focused) && focused.matches(":focus-visible"))) {
-      showNavigation();
-      return;
-    }
-    var delta = currentY - lastScrollY;
-    if (delta !== 0) setNavigationHidden(delta > 0);
-    lastScrollY = currentY;
-  }
-
-  function onScroll() {
-    if (scrollTicking) return;
-    scrollTicking = true;
-    window.requestAnimationFrame(updateNavigation);
-  }
-
-  if (navigation) {
-    // Focus must never leave the keyboard user on an off-screen navigation bar.
-    navigation.addEventListener("focusin", showNavigation);
-    window.addEventListener("scroll", onScroll, { passive: true });
-    showNavigation();
-  }
+  window.pytexmdConfigureNavigation(navigation);
 
   updateAll();
 })();

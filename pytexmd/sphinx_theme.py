@@ -9,6 +9,8 @@ def sphinx_theme_assets():
     return (
         *(THEME_FILES / name for name in (
             "pytexmd.css", "pytexmd-reading.css", "pytexmd-theme.js",
+            "pytexmd-navigation.js",
+            "seasonal-theme.css",
             "pytexmd-hide-outline.css", "pytexmd-lists.css", "pytexmd-lists.js",
         )),
         *THEME_FILES.glob("christmas-*"),
@@ -25,9 +27,9 @@ def _configure_assets(app):
         *(str(path) for path in sphinx_theme_assets()),
     ]
     app.add_css_file("pytexmd.css")
-    if not options.get("pytexmd_page_outline", False):
-        app.add_css_file("pytexmd-hide-outline.css")
+    app.add_css_file("pytexmd-hide-outline.css")
     preview = {"data-preview-seasons": "true"} if options.get("pytexmd_preview_seasons", False) else {}
+    app.add_js_file("pytexmd-navigation.js")
     app.add_js_file("pytexmd-theme.js", **preview)
     app.add_js_file("pytexmd-lists.js", defer="defer")
 

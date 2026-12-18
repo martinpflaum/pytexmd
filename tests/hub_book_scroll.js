@@ -37,7 +37,8 @@ const window = {
   addEventListener: (name, callback) => { listeners[name] = callback; },
   requestAnimationFrame: (callback) => { assert.equal(frame, undefined); frame = callback; },
 };
-vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), {
+const shared = fs.readFileSync(require("node:path").join(require("node:path").dirname(process.argv[2]), "pytexmd-navigation.js"), "utf8");
+vm.runInNewContext(shared + "\n" + fs.readFileSync(process.argv[2], "utf8"), {
   document, window, localStorage: { setItem() {} }, MutationObserver: class { observe() {} },
   Date: class extends Date { constructor() { super(2026, 6, 1); } },
 });

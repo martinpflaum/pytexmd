@@ -854,6 +854,7 @@ class Document(StructureMaker):
         self.label_registry = None
         self.bibliography_style = ""
         self.bibliography_show_all = False
+        self.bibliography_extra_keys = []
         self.available_citation_keys = None
         self.missing_citations = set()
         self.enumeration_next_values = {}

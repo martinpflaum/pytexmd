@@ -14,6 +14,12 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     if (document.querySelector(".pytexmd-hub-nav")) return;
+    const header = document.querySelector(".page > .mobile-header");
+    if (header) {
+      header.parentElement.before(header);
+      document.body.classList.add("pytexmd-reader-header");
+      window.pytexmdConfigureNavigation(header);
+    }
 
     const choices = [
       ["seasonal", "Seasonal"],
@@ -35,14 +41,20 @@
       body.dataset.theme = selected === "dark" ? "dark" : "light";
       if (season) body.dataset.pytexmdSeason = season;
       else delete body.dataset.pytexmdSeason;
-      for (const control of controls) control.value = selected;
+      for (const control of controls) {
+        control.value = selected;
+        const seasonal = control.querySelector('option[value="seasonal"]');
+        const seasonName = season && season[0].toUpperCase() + season.slice(1);
+        seasonal.textContent = selected === "seasonal" && seasonName
+          ? "Theme: " + seasonName + " (Seasonal)" : "Theme: Seasonal";
+      }
     }
 
     document.querySelectorAll(".theme-toggle-container .theme-toggle").forEach(button => {
       const control = document.createElement("select");
       control.className = "pytexmd-theme-toggle";
       control.setAttribute("aria-label", "Color theme");
-      for (const [value, label] of choices) control.add(new Option(label, value));
+      for (const [value, label] of choices) control.add(new Option("Theme: " + label, value));
       control.addEventListener("change", () => {
         selected = control.value;
         try { localStorage.setItem(storageKey, selected); } catch { /* Storage is optional. */ }

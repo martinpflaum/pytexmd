@@ -1,16 +1,117 @@
 @import url("pytexmd-reading.css");
 @import url("christmas-theme.css");
+@import url("seasonal-theme.css");
 @import url("pytexmd-lists.css");
+
+body.pytexmd-reader-header {
+  --pytexmd-hub-height: 3.75rem;
+}
+
+.pytexmd-reader-header > .mobile-header {
+  box-sizing: border-box;
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  height: var(--pytexmd-hub-height);
+  min-height: var(--pytexmd-hub-height);
+  padding-inline: max(1rem, calc((100% - 75rem) / 2));
+  background: var(--hub-header);
+  border-bottom: 1px solid var(--hub-line);
+  backdrop-filter: blur(20px) saturate(135%);
+  transform: translateY(0);
+  transition: transform 180ms ease;
+  font: .88rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.pytexmd-reader-header > .mobile-header[data-nav-hidden="true"] {
+  transform: translateY(calc(-100% - 1px));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pytexmd-reader-header > .mobile-header { transition: none; }
+}
+
+.pytexmd-reader-header .mobile-header .header-center {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  text-align: start;
+}
+
+.pytexmd-reader-header .mobile-header .header-right,
+.pytexmd-reader-header .mobile-header .theme-toggle-header {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+.pytexmd-reader-header .mobile-header .header-center > a {
+  min-width: 0;
+  text-decoration: none;
+}
+
+.pytexmd-reader-header .mobile-header .brand {
+  overflow: hidden;
+  color: inherit;
+  font-size: 1.08rem;
+  font-weight: 720;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pytexmd-reader-header .sidebar-brand,
+.pytexmd-reader-header .theme-toggle-content,
+.pytexmd-reader-header .content-icon-container .view-this-page,
+.pytexmd-reader-header .content-icon-container .edit-this-page {
+  display: none;
+}
+
+.pytexmd-reader-header .sidebar-sticky {
+  top: calc(var(--pytexmd-hub-height) + .5rem) !important;
+  max-height: calc(100dvh - var(--pytexmd-hub-height) - .5rem);
+  padding-block-start: 0;
+}
+
+@media (min-width: 67em) {
+  .pytexmd-reader-header > .mobile-header .header-left { display: none; }
+}
+
+@media (max-width: 67em) {
+  .pytexmd-reader-header #__navigation:checked ~ .page .sidebar-drawer {
+    top: var(--pytexmd-hub-height);
+    height: calc(100dvh - var(--pytexmd-hub-height));
+  }
+  .pytexmd-reader-header #__navigation:checked ~ .mobile-header[data-nav-hidden="true"] ~ .page .sidebar-drawer {
+    top: 0;
+    height: 100dvh;
+  }
+}
+
+@media print {
+  .pytexmd-reader-header > .mobile-header { display: none; }
+}
 
 .pytexmd-theme-toggle {
   align-self: center;
   padding: .35rem .75rem;
-  border: 1px solid var(--color-background-border);
+  border: 1px solid var(--hub-line);
   border-radius: 999px;
-  background: var(--color-background-primary);
-  color: var(--color-foreground-primary);
+  background: var(--hub-card);
+  color: var(--color-foreground-secondary);
+  font: 550 .76rem/1.2 system-ui, sans-serif;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.pytexmd-theme-toggle:hover {
+  border-color: var(--hub-accent-bright);
+  color: var(--color-brand-primary);
 }
 
 .pytexmd-center { text-align: center; }
@@ -20,79 +121,5 @@
 .pytexmd-table { border-collapse: collapse; margin: 1em 0; }
 .pytexmd-table td { padding: .35em .7em; vertical-align: top; }
 
-body[data-pytexmd-season="winter"] {
-  --season-scene: url("season-winter.png");
-  --season-paper: #fbf3e7;
-  --season-panel: #f0dfc8;
-  --season-link: #844336;
-  --season-heading: #493426;
-}
-
-body[data-pytexmd-season="spring"] {
-  --season-scene: url("season-spring.png");
-  --season-paper: #fdf6e5;
-  --season-panel: #eee8cf;
-  --season-link: #596035;
-  --season-heading: #414932;
-}
-
-body[data-pytexmd-season="summer"] {
-  --season-scene: url("season-summer.png");
-  --season-paper: #fff3da;
-  --season-panel: #f6e1ba;
-  --season-link: #815018;
-  --season-heading: #573718;
-}
-
-body[data-pytexmd-season="fall"] {
-  --season-scene: url("season-fall.png");
-  --season-paper: #fbecda;
-  --season-panel: #efd6b9;
-  --season-link: #884121;
-  --season-heading: #59351e;
-}
-
-body:is([data-pytexmd-season="winter"], [data-pytexmd-season="spring"],
-        [data-pytexmd-season="summer"], [data-pytexmd-season="fall"]) {
-  color-scheme: light;
-  --hub-paper: var(--season-paper);
-  --hub-card: var(--season-paper);
-  --hub-secondary: var(--season-panel);
-  --hub-line: #b19777;
-  --hub-accent-bright: var(--season-link);
-  --color-background-primary: var(--season-paper);
-  --color-background-secondary: var(--season-panel);
-  --color-background-hover: var(--season-panel);
-  --color-background-border: #b19777;
-  --color-foreground-primary: #30251d;
-  --color-foreground-secondary: #584537;
-  --color-foreground-muted: #64503e;
-  --color-brand-primary: var(--season-link);
-  --color-brand-content: var(--season-link);
-  --color-link: var(--season-link);
-  background: var(--season-paper);
-}
-
-body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .content :is(h1, h2, h3, h4) {
-  color: var(--season-heading);
-}
-
-@media screen {
-  body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) > .page {
-    min-height: 100dvh;
-  }
-
-  body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .page > .main {
-    flex-wrap: wrap;
-    align-content: space-between;
-  }
-
-  body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .page > .main::after {
-    content: "";
-    display: block;
-    flex: 0 0 100%;
-    aspect-ratio: 2.5;
-    background: var(--season-scene) center bottom / 100% auto no-repeat;
-    pointer-events: none;
-  }
-}
+/* Keep the entire bar above Furo’s independently stacked sidebar. */
+.pytexmd-reader-header > .mobile-header { width: 100%; isolation: isolate; }
