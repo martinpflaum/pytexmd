@@ -79,6 +79,15 @@ document.body.dataset.colorResults = JSON.stringify(results);
 document.addEventListener("DOMContentLoaded", () => {
   const control = document.querySelector("select.pytexmd-theme-toggle");
   document.body.dataset.themeOptions = [...control.options].map(option => option.value).join(",");
+  const geometry = [];
+  for (const theme of ["light", "dark", "seasonal"]) {
+    control.value = theme;
+    control.dispatchEvent(new Event("change"));
+    const rect = control.getBoundingClientRect();
+    const style = getComputedStyle(control);
+    geometry.push([rect.width, rect.height, style.backgroundImage !== "none"]);
+  }
+  document.body.dataset.themeControlGeometry = JSON.stringify(geometry);
   control.value = "dark";
   control.dispatchEvent(new Event("change"));
   const dark = document.body.dataset.theme;
@@ -96,15 +105,21 @@ document.addEventListener("DOMContentLoaded", () => {
                 )
                 class ResultsParser(HTMLParser):
                     results = None
+                    geometry = None
 
                     def handle_starttag(self, tag, attrs):
                         if tag == "body":
                             self.results = dict(attrs).get("data-color-results")
+                            self.geometry = dict(attrs).get("data-theme-control-geometry")
 
                 parser = ResultsParser()
                 parser.feed(result.stdout)
                 self.assertIn('data-theme-options="seasonal,light,dark"', result.stdout)
                 self.assertRegex(result.stdout, r'data-theme-switch="dark,light,(winter|christmas|spring|summer|fall)"')
+                geometry = json.loads(parser.geometry)
+                self.assertEqual(geometry[0], geometry[1])
+                self.assertEqual(geometry[0], geometry[2])
+                self.assertTrue(geometry[0][2])
                 colors = json.loads(parser.results)
                 for theme in ("light", "dark"):
                     paragraph, parent, red, black = colors[theme]

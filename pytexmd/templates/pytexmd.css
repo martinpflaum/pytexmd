@@ -102,9 +102,9 @@ body.pytexmd-reader-header {
   padding: .35rem .75rem;
   border: 1px solid var(--hub-line);
   border-radius: 999px;
-  background: var(--hub-card);
+  background-color: var(--hub-card);
   color: var(--color-foreground-secondary);
-  font: 550 .76rem/1.2 system-ui, sans-serif;
+  font: 600 .82rem/1.2 system-ui, sans-serif;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -123,3 +123,36 @@ body.pytexmd-reader-header {
 
 /* Keep the entire bar above Furo’s independently stacked sidebar. */
 .pytexmd-reader-header > .mobile-header { width: 100%; isolation: isolate; }
+
+/* Use a consistent native select geometry and a theme-colored chevron. */
+body[data-theme] select.pytexmd-theme-toggle {
+  appearance: none;
+  box-sizing: border-box;
+  width: 10.75rem;
+  height: 2rem;
+  padding-inline: .75rem 1.75rem;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - .95rem) 50%, calc(100% - .7rem) 50%;
+  background-size: .25rem .25rem;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+  outline: none;
+}
+select.pytexmd-theme-toggle:focus-visible {
+  outline: 1px solid var(--hub-accent-bright);
+  outline-offset: 2px;
+}
+select.pytexmd-theme-toggle option {
+  background-color: var(--color-background-primary);
+  color: var(--color-foreground-primary);
+}
+body[data-theme="light"] select.pytexmd-theme-toggle { color-scheme: light; }
+body[data-theme="dark"] select.pytexmd-theme-toggle { color-scheme: dark; }
+@media (max-width: 40rem) {
+  body[data-theme] select.pytexmd-theme-toggle { width: 9.5rem; }
+}
+body[data-pytexmd-season] select.pytexmd-theme-toggle:focus-visible {
+  outline-color: var(--hub-line);
+}

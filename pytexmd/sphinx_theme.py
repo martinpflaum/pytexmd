@@ -34,7 +34,20 @@ def _configure_assets(app):
     app.add_js_file("pytexmd-lists.js", defer="defer")
 
 
+def _unique_wrapper_ids(app, doctree, docname):
+    """Keep Furo's math and table anchors unique in HTML."""
+    if app.builder.format != "html" or app.config.html_theme != "pytexmd":
+        return
+    from docutils import nodes
+
+    for wrapper in doctree.findall(nodes.container):
+        if wrapper.children and {"math-wrapper", "table-wrapper"}.intersection(wrapper["classes"]):
+            inner_ids = wrapper.children[0].get("ids", [])
+            wrapper["ids"] = [anchor for anchor in wrapper["ids"] if anchor not in inner_ids]
+
+
 def setup(app):
     app.add_html_theme("pytexmd", str(Path(__file__).parent / "theme"))
     app.connect("builder-inited", _configure_assets)
+    app.connect("doctree-resolved", _unique_wrapper_ids)
     return {"parallel_read_safe": True, "parallel_write_safe": True}

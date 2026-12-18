@@ -1,0 +1,10 @@
+\documentclass[tikz,border=4pt]{standalone}
+\usepackage{amsmath}
+\usepackage{tikz-cd}
+\begin{document}
+\ifdefined\showcaseDark\color{white}\fi
+\begin{tikzcd}[row sep=large,column sep=large]
+  A \arrow[r,"f"] \arrow[d,"h"'] & B \arrow[d,"g"] \\
+  C \arrow[r,"k"'] & D
+\end{tikzcd}
+\end{document}

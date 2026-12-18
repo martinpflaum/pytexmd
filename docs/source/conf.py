@@ -11,10 +11,13 @@ release = tomllib.loads((repository / "pyproject.toml").read_text(encoding="utf-
 
 extensions = [
     "pytexmd.sphinx_theme",
+    "myst_parser",
+    "sphinx.ext.mathjax",
     "sphinx.ext.autodoc",
     "sphinx.ext.napoleon",
     "sphinx.ext.viewcode",
 ]
+myst_enable_extensions = ["amsmath", "attrs_block", "colon_fence", "deflist", "dollarmath"]
 exclude_patterns = ["modules.rst"]
 autodoc_member_order = "bysource"
 

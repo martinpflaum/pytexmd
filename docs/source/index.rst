@@ -13,6 +13,12 @@ seasonal designs. Seasonal follows the calendar.
    Publish websites on GitLab Pages <hosting>
 
 .. toctree::
+   :caption: Showcase
+   :maxdepth: 1
+
+   showcase
+
+.. toctree::
    :caption: Reference
    :maxdepth: 2
    :titlesonly:

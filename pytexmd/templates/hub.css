@@ -151,12 +151,14 @@ a:focus-visible, button:focus-visible {
 .top-nav-links > a { color: var(--muted); font-size: var(--pytexmd-nav-font-size); font-weight: 550; }
 .top-nav-links > a:hover { color: var(--accent); }
 .theme-toggle {
+  min-inline-size: 8.5rem;
+  min-height: 2rem;
   padding: .35rem .75rem;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--card);
   color: var(--muted);
-  font: 550 var(--pytexmd-nav-theme-size)/1.2 system-ui, sans-serif;
+  font: 600 .82rem/1.2 system-ui, sans-serif;
   cursor: pointer;
 }
 .theme-toggle:hover { border-color: var(--accent-bright); color: var(--accent); }

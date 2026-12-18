@@ -20,7 +20,7 @@
 
 :is(:root, body)[data-pytexmd-season="summer"] {
   --season-scene: url("season-summer.png");
-  --season-header: #79501f;
+  --season-header: #77537D;
   --season-paper: #fff3da;
   --season-panel: #f6e1ba;
   --season-link: #815018;
@@ -119,7 +119,7 @@ body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) :is(.mobile-hea
 body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) :is(.pytexmd-theme-toggle, .pytexmd-hub-theme-toggle),
 :root[data-pytexmd-season] .theme-toggle {
   border-color: var(--season-line);
-  background: var(--season-paper);
+  background-color: var(--season-paper);
   color: var(--season-heading);
   font: 600 .82rem/1.2 Georgia, serif;
 }
@@ -166,20 +166,20 @@ body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .content :is(h1
 }
 :root[data-pytexmd-season] .hero-mark {
   order: 1;
-  flex: 0 0 clamp(10rem, 24vw, 19rem);
+  flex: 0 0 clamp(8rem, 17vw, 13rem);
   height: auto;
-  aspect-ratio: 3 / 2;
+  aspect-ratio: 1;
   margin: 0 0 0 auto;
   border: 0;
   border-radius: 0;
-  background: var(--season-scene) right bottom / 250% auto no-repeat;
+  background: url("season-heading-ornaments.png") var(--season-ornament-position) / 200% 200% no-repeat;
   box-shadow: none;
   backdrop-filter: none;
   color: transparent;
 }
 body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .content article > section > h1:first-child {
   position: relative;
-  padding-right: 7rem;
+  padding-right: 6rem;
   border-bottom-color: var(--season-line);
 }
 body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .content article > section > h1:first-child::after {
@@ -187,9 +187,9 @@ body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .content articl
   position: absolute;
   right: 0;
   top: 0;
-  width: 7rem;
+  width: 5rem;
   height: 5rem;
-  background: var(--season-scene) right bottom / 250% auto no-repeat;
+  background: url("season-heading-ornaments.png") var(--season-ornament-position) / 200% 200% no-repeat;
   pointer-events: none;
 }
 body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .admonition {
@@ -221,7 +221,7 @@ body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .admonition > .
     padding-right: 4.5rem;
   }
   body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .content article > section > h1:first-child::after {
-    width: 4.5rem;
+    width: 3.5rem;
     height: 3.5rem;
   }
 }
@@ -234,4 +234,65 @@ body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .admonition > .
     min-height: 0;
     padding-right: 0;
   }
+}
+/* Button-tufted velvet and a thin metallic edge for the seasonal navigation. */
+:is(:root, body)[data-pytexmd-season="winter"] {
+  --season-ornament-position: 0 0;
+  --season-upholstery: #283d48;
+  --season-highlight: #384e59;
+}
+:is(:root, body)[data-pytexmd-season="spring"] {
+  --season-ornament-position: 100% 0;
+  --season-upholstery: #33452a;
+  --season-highlight: #425437;
+}
+:is(:root, body)[data-pytexmd-season="summer"] {
+  --season-ornament-position: 0 100%;
+  --season-upholstery: #67476d;
+  --season-highlight: #77537D;
+}
+:is(:root, body)[data-pytexmd-season="fall"] {
+  --season-ornament-position: 100% 100%;
+  --season-upholstery: #632f1c;
+  --season-highlight: #753b25;
+}
+body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) :is(.mobile-header, .pytexmd-hub-nav),
+:root[data-pytexmd-season] .top-nav {
+  background-image:
+    url("season-tufted-velvet.png"),
+    linear-gradient(105deg, var(--season-upholstery), var(--season-highlight) 50%, var(--season-upholstery));
+  background-size: 15rem auto, 100% 100%;
+  background-repeat: repeat-x, no-repeat;
+  background-position: center;
+  background-blend-mode: soft-light, normal;
+  border-bottom: 2px solid var(--season-line);
+  box-shadow: inset 0 1px rgb(255 255 255 / 12%), 0 3px 12px #542c2126;
+}
+
+/* Mathematical environments resemble cloth-bound or leather-bound books. */
+body[data-pytexmd-season]:not([data-pytexmd-season="christmas"]) .pytexmd-admonition > .admonition-title {
+  background-image:
+    url("season-bookbinding.png"),
+    linear-gradient(105deg, var(--season-upholstery), var(--season-highlight) 50%, var(--season-upholstery));
+  background-size: 20rem auto, 100% 100%;
+  background-repeat: repeat-x, no-repeat;
+  background-position: center;
+  background-blend-mode: overlay, normal;
+  box-shadow: inset 0 1px rgb(255 255 255 / 12%);
+}
+
+:root[data-theme="christmas"] .top-nav,
+:is(body[data-theme="christmas"], body[data-pytexmd-season="christmas"]) :is(.pytexmd-hub-nav, .mobile-header) {
+  background: var(--christmas-snow),
+    url("season-tufted-velvet.png") repeat-x center / 15rem auto,
+    var(--christmas-velvet);
+  background-blend-mode: normal, soft-light, normal;
+}
+
+:is(body[data-theme="christmas"], body[data-pytexmd-season="christmas"]) .pytexmd-admonition > .admonition-title {
+  background: var(--christmas-snow) padding-box,
+    url("season-bookbinding.png") repeat-x center / 20rem auto padding-box,
+    var(--christmas-velvet) padding-box,
+    repeating-linear-gradient(130deg, #a3232e 0 5px, #fff8ed 5px 10px) border-box;
+  background-blend-mode: normal, overlay, normal, normal;
 }

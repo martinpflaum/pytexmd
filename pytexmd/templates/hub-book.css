@@ -112,12 +112,14 @@
 .pytexmd-hub-menu:hover { color: var(--color-brand-primary); }
 .pytexmd-hub-theme-toggle {
   flex: none;
+  min-inline-size: 8.5rem;
+  min-height: 2rem;
   padding: .35rem .75rem;
   border: 1px solid var(--hub-line);
   border-radius: 999px;
   background: var(--hub-card);
   color: var(--color-foreground-secondary);
-  font: 550 var(--pytexmd-nav-theme-size)/1.2 system-ui, sans-serif;
+  font: 600 .82rem/1.2 system-ui, sans-serif;
   cursor: pointer;
 }
 .pytexmd-hub-theme-toggle:hover { border-color: var(--hub-accent-bright); color: var(--color-brand-primary); }

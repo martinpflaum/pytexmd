@@ -56,7 +56,7 @@
 :is(body[data-theme="christmas"], body[data-pytexmd-season="christmas"]) .pytexmd-theme-toggle {
   border: 1px solid #ba8c43;
   border-radius: 999px;
-  background: #fff0cf;
+  background-color: #fff0cf;
   color: #651a21;
   font: 600 .82rem/1.2 Georgia, serif;
   padding: .35rem .75rem;

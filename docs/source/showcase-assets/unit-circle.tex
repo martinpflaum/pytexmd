@@ -1,0 +1,28 @@
+\documentclass[tikz,border=4pt]{standalone}
+\usepackage{amsmath}
+\usetikzlibrary{arrows.meta,angles,quotes}
+\ifdefined\showcaseDark
+  \definecolor{curve}{HTML}{91CFE0}
+  \definecolor{radius}{HTML}{F1B878}
+\else
+  \definecolor{curve}{HTML}{397D87}
+  \definecolor{radius}{HTML}{A65828}
+\fi
+\begin{document}
+\ifdefined\showcaseDark\color{white}\fi
+\begin{tikzpicture}[scale=2.1,>=Stealth]
+  \coordinate (O) at (0,0);
+  \coordinate (P) at (48:1);
+  \coordinate (Q) at ({cos(48)},0);
+  \coordinate (X) at (1,0);
+  \draw[->] (-1.25,0) -- (1.35,0) node[right] {$x$};
+  \draw[->] (0,-1.16) -- (0,1.3) node[above] {$y$};
+  \draw[curve,thick] (O) circle (1);
+  \draw[radius,very thick] (O) -- (P);
+  \draw[dashed] (P) -- (Q);
+  \pic[draw=radius,angle radius=9mm,"$\theta$"] {angle=X--O--P};
+  \fill[radius] (P) circle (1.2pt) node[above right] {$P$};
+  \node[below] at (Q) {$\cos\theta$};
+  \node[below left] at (O) {$O$};
+\end{tikzpicture}
+\end{document}

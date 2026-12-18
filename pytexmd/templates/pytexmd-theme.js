@@ -46,7 +46,7 @@
         const seasonal = control.querySelector('option[value="seasonal"]');
         const seasonName = season && season[0].toUpperCase() + season.slice(1);
         seasonal.textContent = selected === "seasonal" && seasonName
-          ? "Theme: " + seasonName + " (Seasonal)" : "Theme: Seasonal";
+          ? "Seasonal: " + seasonName : "Theme: Seasonal";
       }
     }
 

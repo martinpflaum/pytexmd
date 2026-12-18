@@ -266,17 +266,5 @@ _pytexmd_tikz.html_depart_tikz = _pytexmd_html_depart_tikz
 _pytexmd_tikz.html_visit_tikzinline = _pytexmd_html_visit_tikzinline
 
 
-def _pytexmd_unique_wrapper_ids(app, doctree, docname):
-    # Furo copies the math/table node's IDs to its layout container. Keep the
-    # original anchors on the inner node instead of emitting each ID twice.
-    from docutils import nodes
-
-    for wrapper in doctree.findall(nodes.container):
-        if wrapper.children and {"math-wrapper", "table-wrapper"}.intersection(wrapper["classes"]):
-            inner_ids = wrapper.children[0].get("ids", [])
-            wrapper["ids"] = [anchor for anchor in wrapper["ids"] if anchor not in inner_ids]
-
-
 def setup(app):
     app.add_config_value("pytexmd_tikz_class_size", "", "html")
-    app.connect("doctree-resolved", _pytexmd_unique_wrapper_ids)
