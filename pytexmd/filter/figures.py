@@ -27,13 +27,17 @@ class FloatElement(Element):
             self.parent._propagate_colon_count(len(self.fence))
 
     def to_string(self):
+        # A trailing MyST label inside a float has no following target and
+        # disappears from the HTML. Attach the labels to the float itself.
+        anchors = "".join(f"({node.target})=\n" for node in self.all_childs()
+                          if isinstance(node, FloatLabel) and node.owner is self)
         content = "".join(child.to_string() for child in self.children)
-        return (f"\n\n{self.fence}{{container}} pytexmd-{self.kind}\n\n"
+        return (f"\n\n{anchors}{self.fence}{{container}} pytexmd-{self.kind}\n\n"
                 f"{content.strip()}\n\n{self.fence}\n\n")
 
 
 class FloatSearcher(Searcher):
-    pattern = re.compile(r"\\begin\{(figure\*?|subfigure|table\*?|subtable|wrapfigure|sidewaysfigure\*?|sidewaystable\*?)\}")
+    pattern = re.compile(r"\\begin\{(figure\*?|subfigure|table\*?|subtable|wrapfigure|sidewaysfigure\*?|sidewaystable\*?|algorithm)\}")
 
     def position(self, string):
         match = self.pattern.search(string)
@@ -109,7 +113,7 @@ class CaptionElement(Element):
 
 class FloatLabel(RawText):
     def __init__(self, parent, target, owner, emit_anchor=True):
-        super().__init__(f"\n\n({target})=\n" if emit_anchor else "", parent)
+        super().__init__(f"\n\n({target})=\n" if emit_anchor and not isinstance(owner, FloatElement) else "", parent)
         self.target = target
         self.owner = owner
 

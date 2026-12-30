@@ -223,7 +223,7 @@ class TableNoteMarkerSearcher(core.Searcher):
 
 
 class TableSearcher(core.Searcher):
-    pattern = re.compile(r"\\begin\{(tabular\*?|tabularx|longtable)\}")
+    pattern = re.compile(r"\\begin\{(tabular\*?|tabularx|tabulary|longtable)\}")
 
     def __init__(self):
         super().__init__()
@@ -249,11 +249,15 @@ class TableSearcher(core.Searcher):
         pre, content, post = begin_end_split(string, rf"\begin{{{name}}}", rf"\end{{{name}}}")
         _, content = optional(content)
         width = ""
-        if name in ("tabularx", "tabular*"):
+        if name in ("tabularx", "tabulary", "tabular*"):
             width, content = argument(content)
         _, content = optional(content)
         specification, content = argument(content)
-        specification = _expand_column_types(specification, self.column_types)
+        column_types = self.column_types
+        if name == "tabulary":
+            column_types = {"L": (0, "l"), "C": (0, "c"), "R": (0, "r"),
+                            "J": (0, "l"), **column_types}
+        specification = _expand_column_types(specification, column_types)
         return pre, Table(content, parent, specification, width, name == "longtable"), post
 
 
@@ -282,6 +286,11 @@ class Table(core.Element):
                 _, rest = rest.split(r"\endhead", 1)
             content = first + rest
         content = re.sub(r"\\(?:endhead|endfoot|endlastfoot)\b", "", content)
+        content = re.sub(r"\\tabularnewline\b", lambda _: r"\\", content)
+        content = re.sub(r"\\specialrule\s*(?:\{[^{}]*\}\s*){3}", "", content)
+        # A zero-width strut adds vertical space but must not hide a following
+        # multirow or multicolumn command from the cell parser.
+        content = re.sub(r"\\rule\s*(?:\[[^\]]*\])?\s*\{0+(?:\.0+)?(?:pt|em|ex|cm|mm|in)?\}\s*\{[^{}]*\}", "", content)
         content = re.sub(r"\\(?:hline|toprule|midrule|bottomrule)(?:\s*\[[^]]*\])?", "", content)
         content = re.sub(r"\\(?:cline|cmidrule)(?:\([^)]*\))?\s*\{[^}]*\}", "", content)
         self.rows = []

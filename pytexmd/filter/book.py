@@ -425,7 +425,7 @@ class BookCounters:
             elif isinstance(node, figures.CaptionElement) and not node.starred:
                 owner = node.search_on_func(lambda item: isinstance(item, figures.FloatElement)
                                             or isinstance(item, tables.Table) and item.longtable)
-                if isinstance(owner, figures.FloatElement) and owner.kind in {"figure", "table"}:
+                if isinstance(owner, figures.FloatElement) and owner.kind in {"figure", "table", "algorithm"}:
                     current = float_number(owner.kind, owner)
                     node.kind, node.number = owner.kind, current
                 elif isinstance(owner, tables.Table):

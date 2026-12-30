@@ -506,6 +506,51 @@ def execute_on_pattern(string: str, arg_num: int, command_name: str, command_pat
 
     return out
 
+def _literal_branches(source):
+    """Select literal TeX branches, leaving unmatched conditionals intact."""
+    if r"\iffalse" not in source and r"\iftrue" not in source:
+        return source
+    stack = []
+    output = []
+    cursor = 0
+    for token in _CONTROL_SEQUENCE.finditer(source):
+        command = token[0]
+        if command in (r"\iffalse", r"\iftrue"):
+            stack.append((token, None))
+        elif stack and command.startswith(r"\if") and command not in (r"\iff", r"\ifthenelse"):
+            stack.append((None, None))
+        elif stack and command == r"\else":
+            stack[-1] = (stack[-1][0], token)
+        elif stack and command == r"\fi":
+            opening, alternate = stack.pop()
+            if stack or opening is None:
+                continue
+            output.append(source[cursor:opening.start()])
+            if opening[0] == r"\iftrue":
+                branch = source[opening.end():alternate.start() if alternate else token.start()]
+            else:
+                branch = source[alternate.end():token.start()] if alternate else ""
+            output.append(_literal_branches(branch))
+            cursor = token.end()
+    output.append(source[cursor:])
+    return "".join(output)
+
+
+def _delimited_argument(source, delimiter):
+    """Read a single delimited TeX argument, respecting grouped contents."""
+    depth = 0
+    for token in re.finditer(r"\\(?:[A-Za-z@]+|.)|[{}]", source):
+        if token[0] == delimiter and depth == 0:
+            return [source[:token.start()].lstrip()], source[token.end():]
+        if token[0] == "{":
+            depth += 1
+        elif token[0] == "}":
+            depth -= 1
+            if depth < 0:
+                break
+    return None, source
+
+
 def do_commands(string: str, mathjax_macros=None) -> str:
     """
     Processes all LaTeX \\newcommand definitions and applies them.
@@ -538,6 +583,10 @@ def do_commands(string: str, mathjax_macros=None) -> str:
                 name, rest = argument(rest)
             count, rest = (None, rest) if match[1] == "def" else optional(rest)
             count = int(count or 0)
+            delimiter = None
+            if match[1] == "def" and (end_token := re.match(r"\s*#1(\\[A-Za-z@]+)\s*(?=\{)", rest)):
+                count, delimiter = 1, end_token[1]
+                rest = rest[end_token.end():]
             default = None
             default_flag = None
             if match[1] != "def" and rest.lstrip().startswith("["):
@@ -571,7 +620,7 @@ def do_commands(string: str, mathjax_macros=None) -> str:
         if prefer_mathjax:
             commands.pop(name, None)
         elif name not in _CONVERTER_COMMANDS and _CONTROL_SEQUENCE.fullmatch(name):
-            definition = (count, default, body, default_flag)
+            definition = (count, default, body, default_flag, delimiter)
             if match[1] in ("providecommand", "providecommandx"):
                 commands.setdefault(name, definition)
             else:
@@ -591,9 +640,12 @@ def do_commands(string: str, mathjax_macros=None) -> str:
                 output.append(source[cursor:match.end()])
                 cursor = match.end()
                 continue
-            count, default, body, default_flag = definition
+            count, default, body, default_flag, delimiter = definition
             output.append(source[cursor:match.start()])
-            args, rest = _arguments(source[match.end():], count, default, default_flag)
+            if delimiter:
+                args, rest = _delimited_argument(source[match.end():], delimiter)
+            else:
+                args, rest = _arguments(source[match.end():], count, default, default_flag)
             if args is None:
                 output.append(match[0])
                 cursor = match.end()
@@ -780,6 +832,7 @@ def run_preprocessor(string: str, mathjax_macros=None) -> str:
     string = re.sub(r"\\label\s*\[[^]\n]*\]\s*(?=\{)", lambda match: r"\label", string)
     string = re.sub(r"\\(begin|end)\s+\{\s*([A-Za-z*]+)\s*\}",
                     lambda match: "\\" + match[1] + "{" + match[2] + "}", string)
+    string = _literal_branches(string)
     string = clean_junk_safe(string)
     string = do_commands(string, mathjax_macros)
     string = do_newenvironment(string)

@@ -727,7 +727,8 @@ class CommandSearcher(core.Searcher):
              "textsuperscript", "textsubscript", "textcolor", "colorbox", "color", "fbox",
              "citep", "citet", "citeasnoun", "parencite", "textcite", "cite", "citeauthor", "citeyear", "subfloat", "subfigure",
              "usetikzlibrary", "tikzset", "pgfplotsset", "forestset", "graphicspath",
-             "ensuremath", "xspace", "columnbreak", "raggedright")
+             "ensuremath", "xspace", "columnbreak", "raggedright", "resizebox",
+             "newcolumntype", "scriptsize", "hfill")
     pattern = re.compile(r"\\(" + "|".join(sorted(names, key=len, reverse=True)) + r")\*?(?![A-Za-z])")
     math_pattern = re.compile(
         r"(?s)(?<!\\)\$\$.*?(?<!\\)\$\$|(?<!\\)\$[^$]*?(?<!\\)\$"
@@ -756,6 +757,14 @@ class CommandSearcher(core.Searcher):
         name, rest = match.group(1), string[match.end():]
         document = parent.search_class(core.Document)
         pre = string[:match.start()]
+        if name == "newcolumntype":
+            # TableSearcher has already recorded the declaration in source order.
+            _, rest = argument(rest)
+            _, rest = optional(rest)
+            _, rest = argument(rest)
+            return pre, core.RawText("", parent), rest
+        if name in ("scriptsize", "hfill"):
+            return pre, core.RawText(" " if name == "hfill" else "", parent), rest
         if name == "ensuremath":
             from .equations import InlineLatex, apply_latex_protection
             stripped = rest.lstrip()
@@ -773,6 +782,12 @@ class CommandSearcher(core.Searcher):
             if not content.strip():
                 return pre, core.RawText("", parent), rest
             return pre, apply_latex_protection(InlineLatex(content, parent)), rest
+        if name == "resizebox":
+            # Keep the enclosed table or graphic responsive in the reader.
+            _, rest = argument(rest)
+            _, rest = argument(rest)
+            content, rest = argument(rest)
+            return pre, Wrapped(content, parent), rest
         if name == "xspace":
             # xspace inserts a word boundary, but not before punctuation or
             # whitespace already present in the source.
@@ -853,6 +868,8 @@ class CommandSearcher(core.Searcher):
             title = value
             if name == "href":
                 title, rest = argument(rest)
+            elif re.match(r"(?i)^(?:www\.|(?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|io)(?:[/?#:]|$))", value):
+                value = "https://" + value
             destination = value.replace(" ", "%20").replace("<", "%3C").replace(">", "%3E")
             return pre, Link(title, parent, destination), rest
         if name in ("textcolor", "colorbox", "color"):
@@ -928,7 +945,7 @@ class SubfloatSearcher(CommandSearcher):
 
 
 class EnvironmentSearcher(core.Searcher):
-    pattern = re.compile(r"\\begin\{(abstract|description|quote|quotation|center|flushleft|flushright|preview|mdframed|minipage|scriptsize)\}")
+    pattern = re.compile(r"\\begin\{(abstract|description|quote|quotation|displayquote|center|flushleft|flushright|preview|mdframed|minipage|scriptsize|small|algorithmic)\}")
 
     def position(self, string):
         match = self.pattern.search(string)
@@ -950,7 +967,13 @@ class EnvironmentSearcher(core.Searcher):
                 report(parent.search_class(core.Document), match.group(), "Invalid minipage arguments were preserved")
                 content = original
             return pre, Wrapped(content, parent), post
-        if name == "scriptsize":
+        if name == "algorithmic":
+            _, content = optional(content)
+            content = re.sub(r"\\(?:FOR|For)\b", r"\n\n**for** ", content)
+            content = re.sub(r"\\(?:ENDFOR|EndFor)\b", "\n\n**end for**\n\n", content)
+            content = re.sub(r"\\(?:STATE|State)\b", "\n\n", content)
+            return pre, Block(content, parent, "container pytexmd-algorithmic"), post
+        if name in ("scriptsize", "small"):
             return pre, Wrapped(content, parent), post
         if name == "mdframed":
             _, content = optional(content)
@@ -960,7 +983,7 @@ class EnvironmentSearcher(core.Searcher):
             except ValueError:
                 report(parent.search_class(core.Document), match.group(), "Unclosed description option was preserved")
             return pre, Description(content, parent), post
-        if name in ("quote", "quotation"):
+        if name in ("quote", "quotation", "displayquote"):
             return pre, Quote(content, parent), post
         if name == "abstract":
             return pre, Block(content, parent, "admonition Abstract"), post

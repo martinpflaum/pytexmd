@@ -655,6 +655,8 @@ def get_theoremSearchers(input: str) -> list:
         searchers.append(searcher)
     names = {**THEOREM_TYPES, "exercise": "Exercise", "thm": "Theorem"}
     for name in sorted(used_environments - declarations.keys() - {"proof"}):
+        if name == "algorithm" and re.search(r"\\usepackage(?:\[[^]]*\])?\{(?:[^{}]*,)?algorithm(?:,|\})", input):
+            continue
         display = names.get(name.rstrip("*"))
         if display:
             searcher = TheoremSearcher(name, None, display)
