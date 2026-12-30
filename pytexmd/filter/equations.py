@@ -31,14 +31,49 @@ from ..config import LATEX_REPLACEMENTS
 import re as _re
 
 
+def referenced_equations(preamble, source):
+    """Return None for ordinary numbering or the labels selected by the package."""
+    autonum = _re.search(r"\\usepackage(?:\[[^\]]*\])?\s*\{[^{}]*\bautonum\b", preamble)
+    only_refs = False
+    for settings in _re.findall(r"\\mathtoolsset\s*\{([^{}]*)\}", preamble):
+        for option in settings.split(","):
+            key, _, value = option.partition("=")
+            if key.strip() == "showonlyrefs":
+                only_refs = value.strip() != "false"
+    if not (autonum or only_refs):
+        return None
+    commands = "eqref|eqrefnocheck|ref|cref|Cref|autoref" if autonum else "eqref|refeq"
+    wanted = set()
+    body = source.partition(r"\begin{document}")[2].partition(r"\end{document}")[0]
+    for cmd, keys in _re.findall(r"\\(" + commands + r")\*?\s*\{([^{}]+)\}", body):
+        wanted.update(k.strip() for k in (keys.split(",") if cmd in ("cref", "Cref") else [keys]))
+    for keys in _re.findall(r"\\noeqref\s*\{([^{}]*)\}", body):
+        wanted.update(k.strip() for k in keys.split(","))
+    return wanted
+
+
+_MANUAL_STEP = _re.compile(
+    r"\\(?:(?:ref)?stepcounter\s*\{equation\}|addtocounter\s*\{equation\}\s*\{1\})"
+    r"\s*\\tag\s*\{\s*\\theequation\s*\}"
+)
+
+
 def _handwritten_tag(content: str) -> str:
     r"""Return the value of a simple LaTeX ``\tag`` or ``\tag*`` command."""
-    match = _re.search(r"\\tag\*?\s*\{([^{}]*)\}", content)
-    return match.group(1).strip() if match else ""
+    match = _re.search(r"\\tag\*?\s*(?=\{)", content)
+    if not match:
+        return ""
+    from .extended import argument
+    try:
+        return argument(content[match.end():])[0].strip()
+    except ValueError:
+        return ""
 
 
 def _display_content(children):
     content = "".join(child.to_string() for child in children)
+    # Plain TeX's right-hand equation number is not a MathJax command.
+    content = _re.sub(r"\\eqno\s*\(([^()\n]+)\)\s*$", r"\\tag{\1}", content)
     return "\n".join(line for line in content.splitlines() if line.strip()).strip()
 
 
@@ -47,6 +82,11 @@ def _equation_rows(content):
     from .extended import optional
     from .tables import split_top_level
 
+    # amsmath ends an unfinished row before intertext. Preserve an explicit
+    # break (including optional spacing) when the author supplied one.
+    content = _re.sub(r"(?<=[^\\\s])(\s*)(?=\\(?:short)?intertext\b)",
+                      lambda m: r"\\" + m[1] if not _re.search(
+                          r"\\\\\s*\[[^]]*\]$", content[:m.start()]) else m[1], content)
     parts = split_top_level(content, r"\\")
     rows = []
     position = 0
@@ -341,6 +381,7 @@ class DefaultEquation(Element):
         self.environment = _re.fullmatch(r"\\begin\{([^{}]+)\}", begin)
         self.environment = self.environment[1] if self.environment else ""
         self.equation_source = modifiable_content
+        self.manual_step = bool(_MANUAL_STEP.search(modifiable_content))
         self.tags = None
         self.numberable = self.environment.rstrip("*") in {
             "equation", "align", "alignat", "flalign", "gather", "multline", "eqnarray",
@@ -361,16 +402,22 @@ class DefaultEquation(Element):
             print("this label is going to be overwritten:", self.label, "new:", label)
         self.label = label.strip()
 
-    def apply_numbers(self, step, printed_number):
+    def apply_numbers(self, step, printed_number, referenced=None):
         rows = (_equation_rows(self.equation_source)
                 if self.row_environment else [(self.equation_source, "")])
         labels = iter(node.label for node in self.all_childs() if isinstance(node, EquationLabel))
         tags = []
         for row, _ in rows:
-            explicit = _handwritten_tag(row)
+            manual = _MANUAL_STEP.search(row)
+            explicit = "" if manual else _handwritten_tag(row)
             suppressed = _re.search(r"\\(?:nonumber|notag)\b", row)
-            tag = explicit or (step() if (row.strip() or not self.row_environment) and not suppressed else "")
-            targets = [next(labels, None) for _ in _re.finditer(r"\\label\s*\{", row)]
+            keys = _re.findall(r"\\label\s*\{([^{}]*)\}", row)
+            selected = referenced is None or any(key.strip() in referenced for key in keys)
+            # AMS align and gather also step on blank rows, including a
+            # trailing row after a final explicit line break.
+            automatic = self.numberable and selected and not suppressed and not _re.search(r"\\tag\*?\s*\{", row)
+            tag = explicit or (step() if manual or automatic else "")
+            targets = [next(labels, None) for _ in keys]
             if tag and not explicit:
                 tag = printed_number(tag, targets)
             tags.append(tag if not explicit else "")
@@ -388,6 +435,8 @@ class DefaultEquation(Element):
             pre += f"({label})=\n"
         out = _display_content(self.children)
         if self.tags is not None:
+            if self.manual_step:
+                out = _MANUAL_STEP.sub("", out)
             rows = _equation_rows(out) if self.row_environment else [(out, "")]
             out = " ".join(
                 _re.sub(r"\\(?:nonumber|notag)\b", "", row).strip()

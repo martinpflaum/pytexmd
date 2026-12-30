@@ -512,6 +512,8 @@ _BRANCH_TOKEN = re.compile(r"\\newif\s*\\if([A-Za-z@]+)|\\(?:[A-Za-z@]+|[^\n])|[
 
 def _literal_branches(source, switches=None, *, resolve_switches=False):
     """Select literal and directly assigned TeX switches in source order."""
+    # TeX compares the digit token with the following space token.
+    source = re.sub(r"\\if[0-9](?=\s)", lambda _: r"\iffalse", source)
     if not resolve_switches and r"\iffalse" not in source and r"\iftrue" not in source:
         return source
     if switches is None:
@@ -567,7 +569,7 @@ def _literal_branches(source, switches=None, *, resolve_switches=False):
 def _delimited_argument(source, delimiter):
     """Read a single delimited TeX argument, respecting grouped contents."""
     depth = 0
-    for token in re.finditer(r"\\(?:[A-Za-z@]+|.)|[{}]", source):
+    for token in re.finditer(r"\\(?:[A-Za-z@]+|.)|\$\$|[{}]", source):
         if token[0] == delimiter and depth == 0:
             return [source[:token.start()].lstrip()], source[token.end():]
         if token[0] == "{":
@@ -612,6 +614,14 @@ def do_commands(string: str, mathjax_macros=None) -> str:
             count, rest = (None, rest) if match[1] == "def" else optional(rest)
             count = int(count or 0)
             delimiter = None
+            if match[1] == "def" and (params := re.match(r"\s*((?:#[1-9])+)(?=\{)", rest)):
+                count = len(params[1]) // 2
+                if params[1] != "#1#2#3#4#5#6#7#8#9"[:2 * count]:
+                    raise ValueError("non-sequential macro parameters")
+                rest = rest[params.end():]
+            if match[1] == "def" and (display := re.match(r"\s*#1\$\$#2\$\$(?=\{)", rest)):
+                count, delimiter = 2, "$$"
+                rest = rest[display.end():]
             if match[1] == "def" and (end_token := re.match(r"\s*#1(\\[A-Za-z@]+)\s*(?=\{)", rest)):
                 count, delimiter = 1, end_token[1]
                 rest = rest[end_token.end():]
@@ -674,7 +684,13 @@ def do_commands(string: str, mathjax_macros=None) -> str:
             count, default, body, default_flag, delimiter = definition
             output.append(source[cursor:match.start()])
             if delimiter:
-                args, rest = _delimited_argument(source[match.end():], delimiter)
+                args, rest = [], source[match.end():]
+                for _ in range(count):
+                    part, rest = _delimited_argument(rest, delimiter)
+                    if part is None:
+                        args = None
+                        break
+                    args.extend(part)
             else:
                 args, rest = _arguments(source[match.end():], count, default, default_flag)
             if args is None:
@@ -866,7 +882,11 @@ def run_preprocessor(string: str, mathjax_macros=None) -> str:
     string = _literal_branches(string)
     string = clean_junk_safe(string)
     string = do_commands(string, mathjax_macros)
+    string = re.sub(r"\\def\s*(?=\\theequation\s*\{)", lambda _: r"\renewcommand", string)
     string = do_newenvironment(string)
+    # Standard article classes also use \appendix as an environment.
+    string = re.sub(r"\\begin\{append(?:ix|ices)\}", lambda _: r"\appendix ", string)
+    string = re.sub(r"\\end\{append(?:ix|ices)\}", "", string)
     # Read user switches after expansion. A switch in a macro body takes
     # effect at the call site, never when the macro is defined.
     if r"\newif" in string:

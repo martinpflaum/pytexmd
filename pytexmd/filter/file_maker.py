@@ -74,7 +74,8 @@ def string_to_tree(string: str, *, latex_numbering: bool = False, mathjax_macros
     # wrappers. A label in a discarded draft cannot shadow a real target.
     string = re.sub(r"\\thlabel(?=\s*\{)", lambda _: r"\label", string)
     string = re.sub(r"(\\item\s*)\$\s*(\\label\s*\{[^{}]*\})\s*\$", r"\1\2", string)
-    string = antibugs.label_renamer(string)
+    equation_refs = equations.referenced_equations(original_preamble, string)
+    string = antibugs.label_renamer(string, equation_refs)
     string = extended.pair_footnotes(string)
     if graphics_resolver is not None:
         string = graphics_resolver(string)
@@ -119,6 +120,7 @@ def string_to_tree(string: str, *, latex_numbering: bool = False, mathjax_macros
     
     pre_docmuent,document,post_document = text.Document.split_and_create(string,None)
     document.source_preamble = original_preamble
+    document.equation_refs = equation_refs
     document.literals = literals
     document.latex_numbering = latex_numbering
     document.label_registry = core.LabelRegistry()

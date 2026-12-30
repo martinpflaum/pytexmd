@@ -157,7 +157,7 @@ def ref_strip(string:str)->str:
     out += string
     return out
 
-def label_renamer(string: str) -> str:
+def label_renamer(string: str, equation_refs=None) -> str:
     # Macro parameters are placeholders, not repeated label definitions.
     # Ignore any draft appended after the manuscript's end.
     string, end, trailing = string.partition(r"\end{document}")
@@ -176,7 +176,10 @@ def label_renamer(string: str) -> str:
             if command == "ref" and index:
                 index -= 1
             if index < len(definitions) - 1:
+                referenced = equation_refs is not None and key in equation_refs
                 key += f"_duplicate_{index + 1}"
+                if referenced:
+                    equation_refs.add(key)
         return f"\\{command}{{{key}}}"
 
     return pattern.sub(rename, string) + end + trailing

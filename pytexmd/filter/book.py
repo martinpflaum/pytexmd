@@ -36,7 +36,8 @@ _DECLARATIONS = {
 }
 _COUNTER_COMMANDS = {
     "frontmatter": 0, "mainmatter": 0, "matinmatter": 0, "backmatter": 0, "appendix": 0,
-    "numberwithin": 2, "setcounter": 2, "addtocounter": 2,
+    "numberwithin": 2, "counterwithin": 2, "@addtoreset": 2,
+    "setcounter": 2, "addtocounter": 2,
     "stepcounter": 1, "refstepcounter": 1, "renewcommand": 2,
 }
 _SECTION_LEVEL = {name[1:]: index - 1 for index, name in enumerate(core.SECTION_LIKE_COMMANDS)}
@@ -173,6 +174,8 @@ class BookCommandSearcher(core.Searcher):
     def split_and_create(self, source, parent):
         match = self.pattern.search(source)
         name, rest = match["name"], source[match.end():]
+        if name == "counterwithin" and match[0].endswith("*"):
+            name = "@addtoreset"
         before = source[:match.start()]
         if name in _DECLARATIONS:
             return before, core.RawText(_DECLARATIONS[name], parent), rest
@@ -256,6 +259,11 @@ class BookCounters:
 
     def __init__(self, preamble, document, theorems, appendix_counter_formats=None):
         self.values = defaultdict(int)
+        # \let\c@equation\c@thm shares the count register, but not
+        # the printed format or the list of dependent counters.
+        self.registers = {}
+        for alias, target in re.findall(r"\\let\s*\\c@([A-Za-z]+)\s*=?\s*\\c@([A-Za-z]+)", preamble):
+            self.registers[alias] = self.registers.get(target, target)
         document_class = re.search(r"\\documentclass(?:\s*\[[^]]*\])?\s*\{([^{}]+)\}", preamble)
         class_name = document_class[1].strip() if document_class else ""
         self.standard_chapter_counters = class_name in {"book", "report"}
@@ -282,19 +290,32 @@ class BookCounters:
         self.mainmatter = True
         self.matter = ""
         self.appendix_counter_formats = appendix_counter_formats or {}
+        self.elsarticle = class_name == "elsarticle"
+        self.heading_formats = {}
         self.para_counter = re.search(
             r"\\(?:newcommand|renewcommand)\*?\s*(?:\{\\para\}|\\para)(?![A-Za-z])"
             r"(?:(?!\\(?:newcommand|renewcommand)|\n\n).)*?\\refstepcounter\{([A-Za-z]+)\}",
             preamble, re.DOTALL,
         )
+        preamble = re.sub(r"\\def\s*(?=\\theequation\s*\{)", lambda _: r"\renewcommand", preamble)
         preamble_pattern = re.compile(
-            r"\\(?:numberwithin|setcounter)\s*\{|"
+            r"\\(?:numberwithin|counterwithin\*?|@addtoreset|setcounter)\s*\{|"
             r"\\renewcommand\*?\s*(?:\{\\the[A-Za-z]+\}|\\the[A-Za-z]+)\s*\{"
         )
         searcher = BookCommandSearcher()
+        # A redefinition nested in a heading wrapper takes effect when the
+        # heading is used, not when its wrapper is declared.
+        wrappers = {m.end(): m[1] for m in re.finditer(
+            r"\\renewcommand\*?\s*\{\\(section|subsection|subsubsection)\}\s*\{\s*"
+            r"(?=\\renewcommand\*?\s*\{?\\theequation\b)", preamble
+        )}
         for match in preamble_pattern.finditer(preamble):
             _, command, _ = searcher.split_and_create(preamble[match.start():], document)
-            self.apply(command)
+            if isinstance(command, CounterCommand):
+                if match.start() in wrappers:
+                    self.heading_formats[wrappers[match.start()]] = command
+                else:
+                    self.apply(command)
 
     def apply(self, node):
         name, args = node.command, node.arguments
@@ -306,11 +327,16 @@ class BookCounters:
         elif name == "appendix":
             self.matter = name
             counter = "chapter" if self.has_chapters else "section"
-            self.values[counter] = 0
+            self.values[self.registers.get(counter, counter)] = 0
             self.values["section" if counter == "chapter" else "subsection"] = 0
             self.representations[counter] = rf"\Alph{{{counter}}}"
+            if self.elsarticle:
+                self.within["equation"] = "section"
+                self.representations["equation"] = r"\thesection.\arabic{equation}"
             self.representations.update(self.appendix_counter_formats)
-        elif name == "numberwithin":
+        elif name == "@addtoreset":
+            self.extra_resets[args[1]].add(args[0])
+        elif name in ("numberwithin", "counterwithin"):
             if args[0] != args[1]:
                 previous = self.within.get(args[0])
                 if previous:
@@ -320,15 +346,16 @@ class BookCounters:
         elif name == "renewcommand":
             self.representations[args[0]] = args[1]
         elif name in ("setcounter", "addtocounter") and re.fullmatch(r"[+-]?\d+", args[1].strip()):
+            register = self.registers.get(args[0], args[0])
             if name == "setcounter":
-                self.values[args[0]] = int(args[1])
+                self.values[register] = int(args[1])
             else:
-                self.values[args[0]] += int(args[1])
+                self.values[register] += int(args[1])
         elif name in ("stepcounter", "refstepcounter"):
             self.step(args[0])
 
     def step(self, counter):
-        self.values[counter] += 1
+        self.values[self.registers.get(counter, counter)] += 1
         pending = [counter]
         seen = {counter}
         while pending:
@@ -336,27 +363,28 @@ class BookCounters:
             children = {child for child, within in self.within.items() if within == parent}
             for child in children | self.extra_resets[parent]:
                 if child not in seen:
-                    self.values[child] = 0
+                    self.values[self.registers.get(child, child)] = 0
                     pending.append(child)
                     seen.add(child)
         return self.print_number(counter)
 
     def print_number(self, counter, seen=frozenset()):
+        value = self.values[self.registers.get(counter, counter)]
         if counter in seen:
-            return str(self.values[counter])
+            return str(value)
         seen = seen | {counter}
         if counter in self.representations:
             return _PRINT_COUNTER.sub(
                 lambda m: self.print_number(m[3], seen) if m[3]
-                else _format_counter(self.values[m[2]], m[1]),
+                else _format_counter(self.values[self.registers.get(m[2], m[2])], m[1]),
                 self.representations[counter],
             ).strip()
         parent = self.within.get(counter)
         if (self.standard_chapter_counters and counter in {"equation", "figure", "table"}
                 and parent == "chapter" and self.values["chapter"] <= 0):
-            return str(self.values[counter])
+            return str(value)
         prefix = f"{self.print_number(parent, seen)}." if parent else ""
-        return prefix + str(self.values[counter])
+        return prefix + str(value)
 
     def number_document(self, document, pdf_labels=None):
         labels = core.labels_for(document)
@@ -470,6 +498,8 @@ class BookCounters:
                 node.matter = self.matter
                 if node.is_numbered():
                     counter = node.command_name[1:]
+                    if counter in self.heading_formats:
+                        self.apply(self.heading_formats[counter])
                     if (self.mainmatter or counter != "chapter") and _SECTION_LEVEL[counter] <= self.values["secnumdepth"]:
                         current = node.number = printed_number(self.step(counter), node.section_labels)
                 for target in node.section_labels:
@@ -499,10 +529,10 @@ class BookCounters:
                 if node.label:
                     current = printed_number(current, (node.label,))
                     labels.names[node.label] = current
-            elif isinstance(node, equations.DefaultEquation) and node.numberable:
-                node.apply_numbers(lambda: self.step("equation"), printed_number)
+            elif isinstance(node, equations.DefaultEquation) and (node.numberable or node.manual_step):
+                node.apply_numbers(lambda: self.step("equation"), printed_number, document.equation_refs)
             elif isinstance(node, DiagramMath):
-                node.apply_numbers(lambda: self.step("equation"), printed_number)
+                node.apply_numbers(lambda: self.step("equation"), printed_number, document.equation_refs)
             elif isinstance(node, text.ProofLabel):
                 labels.names[node.target] = current
             for child in node.children or ():

@@ -103,10 +103,10 @@ class ExtendedFilterTests(unittest.TestCase):
         self.assertIn(r"\mathbb{R}", output)
         self.assertNotIn(r"\def\dx", output)
 
-    def test_parameterized_def_is_not_interpreted_as_zero_argument(self):
+    def test_parameterized_def_consumes_both_arguments(self):
         from pytexmd.filter.preprocessor import do_commands
         source = r"\def\pair#1#2{#1+#2} \pair{a}{b}"
-        self.assertEqual(do_commands(source), source)
+        self.assertEqual(do_commands(source).strip(), "a+b")
 
     def test_conditional_def_is_not_expanded(self):
         from pytexmd.filter.preprocessor import do_commands

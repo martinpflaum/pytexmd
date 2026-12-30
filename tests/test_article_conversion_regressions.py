@@ -18,6 +18,148 @@ def convert(source, preamble=""):
 
 
 class ArticleConversionTests(unittest.TestCase):
+    def test_plain_tex_equation_number(self):
+        output = convert(r"$$x=y\eqno (4.2)$$")
+        self.assertIn(r"\tag{4.2}", output)
+        self.assertNotIn(r"\eqno", output)
+
+    def test_intertext_implicit_and_explicit_breaks(self):
+        output = convert(r"""
+\begin{align}
+a&=b
+\intertext{and}
+c&=d\\[2pt]
+\intertext{finally}
+e&=f
+\end{align}""")
+        self.assertEqual(output.count(r"\tag{"), 3)
+        self.assertIn(r"a&=b\tag{1}", output)
+        self.assertIn(r"e&=f\tag{3}", output)
+
+    def test_blank_align_rows_advance_counter(self):
+        output = convert(r"""
+\begin{align}a&=b\notag\\[-6pt]\\c&=d\notag\\\end{align}
+\begin{equation}x=y\label{after}\end{equation}
+See \eqref{after}.""")
+        self.assertIn("[(3)](#after_0)", output)
+
+    def test_duplicate_equations_share_reference_selection(self):
+        output = convert(r"""
+\begin{equation}a=b\label{again}\end{equation}
+\begin{equation}c=d\label{again}\end{equation}
+See \eqref{again}.""", r"\mathtoolsset{showonlyrefs}")
+        self.assertIn("[(2)](#again_0)", output)
+
+    def test_selective_diagram_does_not_consume_a_number(self):
+        output = convert(r"""
+\begin{equation}\begin{tikzcd}A\arrow[r]&B\end{tikzcd}\label{unused_diagram}\end{equation}
+\begin{equation}\begin{tikzcd}C\arrow[r]&D\end{tikzcd}\label{used_diagram}\end{equation}
+\begin{equation}x=y\label{after}\end{equation}
+See \eqref{used_diagram} and \eqref{after}.""", r"\mathtoolsset{showonlyrefs}")
+        self.assertIn("[(1)](#used_diagram_0)", output)
+        self.assertIn("[(2)](#after_0)", output)
+
+    def test_elsarticle_appendix(self):
+        output = convert(r"""
+\section{Results}\begin{equation}x=y\end{equation}
+\appendix\section{Details}\begin{equation}a=b\end{equation}
+""", r"\documentclass{elsarticle}")
+        self.assertIn(r"\tag{1}", output)
+        self.assertIn(r"\tag{A.1}", output)
+
+    def test_format_inside_heading_wrapper(self):
+        output = convert(r"""
+\section{Results}\begin{equation}x=y\end{equation}
+\subsection{Details}\begin{equation}a=b\end{equation}
+""", r"""
+\renewcommand{\section}{\renewcommand{\theequation}{\thesection.\arabic{equation}}\oldsection}
+\renewcommand{\subsection}{\renewcommand{\theequation}{\thesubsection.\arabic{equation}}\oldsubsection}""")
+        self.assertIn(r"\tag{1.1}", output)
+        self.assertIn(r"\tag{1.1.2}", output)
+
+    def test_inactive_displays_and_parameterized_suppression(self):
+        output = convert(r"""
+\if0
+\begin{equation}x=y\end{equation}
+\fi
+\begin{align}
+a&=b\hideid{draft}\\
+c&=d\label{visible}
+\end{align}
+See \eqref{visible}.""", r"\def\hideid#1{\notag}")
+        self.assertIn("[(1)](#visible_0)", output)
+        self.assertEqual(output.count(r"\tag{"), 1)
+
+    def test_local_class_equation_reset(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "journal.cls").write_text(r"\numberwithin{equation}{section}", encoding="utf8")
+            source = root / "paper.tex"
+            source.write_text(r"""\documentclass{journal}
+\begin{document}
+\section{Results}
+\begin{equation}a=b\end{equation}
+\end{document}""", encoding="utf8")
+            loaded = load_tex_file(str(source)).content
+            self.assertIn(r"\tag{1.1}", string_to_tree(loaded, latex_numbering=True).to_string())
+
+    def test_delimited_display_definition(self):
+        output = convert(r"""
+\display{key}
+$$x=y$$
+See \eqref{key}.""", r"\def\display#1$$#2$$" r"{\begin{equation}\label#1#2\end{equation}}")
+        self.assertIn("[(1)](#key_0)", output)
+
+    def test_equation_register_shared_with_theorem(self):
+        output = convert(r"""
+\section{Results}
+\begin{thm}First.\end{thm}
+\begin{equation}x=y\end{equation}
+\begin{thm}Next.\end{thm}
+\begin{equation}y=z\end{equation}
+""", r"""
+\newtheorem{thm}{Theorem}[section]
+\makeatletter\let\c@equation\c@thm\makeatother
+\numberwithin{equation}{section}""")
+        self.assertIn(r"\tag{1.2}", output)
+        self.assertIn(r"\tag{1.4}", output)
+
+    def test_selective_equation_numbering(self):
+        body = r"""
+\begin{align}
+a&=b\label{unused}\\
+c&=d\label{used}
+\end{align}
+\begin{equation}x=y\end{equation}
+See \eqref{used}."""
+        for preamble in (r"\mathtoolsset{showonlyrefs}", r"\usepackage{autonum}"):
+            output = convert(body, preamble)
+            self.assertEqual(output.count(r"\tag{"), 1)
+            self.assertIn("[(1)](#used_0)", output)
+        self.assertEqual(convert(body, r"\mathtoolsset{showonlyrefs=false}").count(r"\tag{"), 3)
+
+    def test_manual_step_and_nested_tag(self):
+        output = convert(r"""
+\begin{align*}x&=y\stepcounter{equation}\tag{\theequation}\label{first}\end{align*}
+\begin{equation}a=b\tag{\mathsf{A}}\end{equation}
+\begin{equation}c=d\end{equation}
+See \eqref{first}.""")
+        self.assertIn("[(1)](#first_0)", output)
+        self.assertIn(r"\tag{2}", output)
+        self.assertEqual(output.count(r"\tag{"), 3)
+
+    def test_appendix_counter_reset_and_format(self):
+        for environment in ("appendix", "appendices"):
+            output = convert(r"""
+\def\theequation{\thesection.\arabic{equation}}
+\section{Main}
+\begin{equation}a=b\end{equation}
+\begin{ENV}\section{Details}
+\begin{equation}c=d\end{equation}
+\end{ENV}""".replace("ENV", environment), r"\counterwithin*{equation}{section}")
+            self.assertIn(r"\tag{1.1}", output)
+            self.assertIn(r"\tag{A.1}", output)
+
     def test_longtable_target_stays_out_of_math_columns(self):
         output = convert(r"""
 \newcolumntype{L}{>{$}l<{$}}
@@ -57,21 +199,31 @@ See \ref{result} and \ref{part}.
             root = Path(directory)
             (root / "defs.sty").write_text(r"""
 \newtheorem{claim}{Claim}
+\newcommand{\statement}[3]{\newtheorem{#1}{#2}[#3]}
+\statement{result}{Result}{section}
+\newcommand{\shared}[3]{\newaliascnt{#1}{#3}\newtheorem{#1}[#1]{#2}}
+\shared{observation}{Observation}{result}
+\numberwithin{equation}{section}
 \newcommand{\lbl}[1]{\label{#1}}
+\newcommand{\omitnumber}{\nonumber}
 \newcommand{\eq}[1]{\begin{equation}#1\end{equation}}
 \endinput
 \newtheorem{unused}{Unused}""", encoding="utf8")
             source = root / "main.tex"
             source.write_text(r"""\usepackage{defs}
 \begin{document}
+\section{Results}
+\begin{align}x&=y\omitnumber\end{align}
 \eq{\lbl{foo}x=1}
 \begin{claim}\label{claim}Test.\end{claim}
 See \eqref{foo} and \ref{claim}.
 \end{document}""", encoding="utf8")
             loaded = load_tex_file(str(source)).content
             self.assertNotIn("Unused", loaded)
+            self.assertIn(r"\newtheorem{result}{Result}[section]", loaded)
+            self.assertIn(r"\newtheorem{observation}[result]{Observation}", loaded)
             output = string_to_tree(loaded, latex_numbering=True).to_string()
-            self.assertIn("[(1)](#foo_0)", output)
+            self.assertIn("[(1.1)](#foo_0)", output)
             self.assertIn("[1](#claim_0)", output)
 
     def test_title_label_with_comma_is_a_single_reference(self):

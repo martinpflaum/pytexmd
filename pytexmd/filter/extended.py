@@ -494,18 +494,21 @@ class DiagramMath(core.RawText):
         self.number = explicit_tag
         self.rows = []
 
-    def apply_numbers(self, step, printed_number):
+    def apply_numbers(self, step, printed_number, referenced=None):
+        def selected(targets):
+            return referenced is None or any(t.rsplit("_", 1)[0] in referenced for t in targets)
+
         labels = core.labels_for(self).names
         if self.rows:
             for index, (targets, numbered, tag, starred) in enumerate(self.rows):
-                number = tag or (printed_number(step(), targets) if numbered else "")
+                number = tag or (printed_number(step(), targets) if numbered and selected(targets) else "")
                 if number:
                     for target in targets:
                         labels[target] = number
                 mark = number if starred else f"({number})"
                 decoration = rf"\qquad\text{{{mark}}}" if number else ""
                 self.text = self.text.replace(f"PYTEXMDDIAGRAMROWN{index}END", decoration, 1)
-        elif self.numberable and not self.explicit_tag:
+        elif self.numberable and not self.explicit_tag and selected(self.targets):
             self.number = printed_number(step(), self.targets)
             for target in self.targets:
                 labels[target] = self.number

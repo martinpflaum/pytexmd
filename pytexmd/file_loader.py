@@ -265,21 +265,44 @@ def load_tex_file(file_name: str, exclude_directories=(), *, search_paths=(), so
         declarations = [match[0]]
         for package in match[1].split(","):
             package = package.strip()
-            if not re.fullmatch(r"[\w.-]+", package) or package in loaded_styles:
+            is_class = match[0].lstrip().startswith(r"\documentclass")
+            filename = package + (".cls" if is_class else ".sty")
+            if not re.fullmatch(r"[\w.-]+", package) or filename in loaded_styles:
                 continue
-            path = os.path.join(os.path.dirname(file_name), package + ".sty")
+            path = os.path.join(os.path.dirname(file_name), filename)
             if not os.path.isfile(path):
                 continue
-            loaded_styles.add(package)
+            loaded_styles.add(filename)
             try:
                 lines = load_file(path).splitlines()
             except UnicodeDecodeError:
                 continue
+            # Recognize simple three-argument theorem factories without
+            # importing arbitrary package code into the article.
+            style = "\n".join(line.partition("%")[0] for line in lines)
+            factories = {}
+            for factory in re.finditer(
+                r"\\newcommand\{\\([A-Za-z]+)\}\[3\]\{\s*"
+                r"(\\newtheorem\{#1\}\{#2\}\[#3\]|"
+                r"\\newaliascnt\{#1\}\{#3\}\s*\\newtheorem\{#1\}\[#1\]\{#2\})", style
+            ):
+                factories[factory[1]] = factory[2].startswith(r"\newaliascnt")
             for line in lines:
                 line = line.partition("%")[0].strip()
                 if line == r"\endinput":
                     break
-                if re.fullmatch(r"\\newtheorem\*?\s*\{\w+\}(?:\[[^\]]*\])?\{[^{}]+\}(?:\[[^\]]*\])?", line):
+                call = re.fullmatch(r"\\([A-Za-z]+)\{(\w+)\}\{([^{}]+)\}\{(\w+)\}", line)
+                if call and call[1] in factories:
+                    _, env, title, counter = call.groups()
+                    line = (rf"\newtheorem{{{env}}}[{counter}]{{{title}}}" if factories[call[1]]
+                            else rf"\newtheorem{{{env}}}{{{title}}}[{counter}]")
+                if re.fullmatch(r"\\(?:numberwithin|counterwithin\*?|@addtoreset)\{equation\}\{\w+\}", line):
+                    declarations.append(line)
+                elif is_class:
+                    continue
+                elif re.fullmatch(r"\\newcommand\{\\[A-Za-z]+\}\{\\(?:nonumber|notag)\}", line):
+                    declarations.append(line)
+                elif re.fullmatch(r"\\newtheorem\*?\s*\{\w+\}(?:\[[^\]]*\])?\{[^{}]+\}(?:\[[^\]]*\])?", line):
                     declarations.append(line)
                 elif re.fullmatch(
                     r"\\newcommand\{\\[a-zA-Z]+\}\[1\]\{(?:\\(?:label|ref|eqref)\{#1\}"
@@ -289,7 +312,7 @@ def load_tex_file(file_name: str, exclude_directories=(), *, search_paths=(), so
         return "\n".join(declarations)
 
     if begin:
-        preamble = re.sub(r"(?m)^[ \t]*\\usepackage(?:\[[^\]]*\])?\{([^{}]+)\}",
+        preamble = re.sub(r"(?m)^[ \t]*\\(?:usepackage|documentclass)(?:\[[^\]]*\])?\{([^{}]+)\}",
                           package_declarations, preamble)
         content = preamble + begin + body
 
