@@ -173,6 +173,13 @@ if not hasattr(_pytexmd_tikz, "_pytexmd_original_html_visit_tikzinline"):
 _pytexmd_tikz_inline_visit = _pytexmd_tikz._pytexmd_original_html_visit_tikzinline
 
 
+def _pytexmd_failed_drawing(translator, node):
+    # sphinxcontrib-tikz otherwise skips every uncached drawing after a
+    # single error. Keep its diagnostic and allow the next drawing to run.
+    vars(translator.builder).pop("_tikz_warned", None)
+    return translator.encode(node.get("tikz", "")).strip()
+
+
 def _pytexmd_html_visit_tikzinline(translator, node):
     from docutils import nodes
 
@@ -185,8 +192,8 @@ def _pytexmd_html_visit_tikzinline(translator, node):
     output = translator.body[start:]
     if not output or any('src="None"' in fragment for fragment in output):
         del translator.body[start:]
-        source = translator.encode(node.get("tikz", "")).strip()
-        translator.body.append('<code class="tikz-fallback" title="TikZ diagram source">' + source + '</code>')
+        source = _pytexmd_failed_drawing(translator, node)
+        translator.body.append('<code class="tikz-fallback" title="TikZ diagram source">Diagram unavailable: ' + source + '</code>')
     raise nodes.SkipNode
 
 
@@ -244,12 +251,12 @@ def _pytexmd_html_visit_tikz(translator, node):
         # Keep the document useful when TeX or the configured converter is
         # unavailable. The original extension otherwise emits no content and
         # an unmatched closing div.
-        source = translator.encode(node.get("tikz", "")).strip()
+        source = _pytexmd_failed_drawing(translator, node)
         translator.body.append(
             translator.starttag(node, "div", CLASS="admonition warning tikz-fallback")
         )
         translator.body.append(
-            '<p class="admonition-title">TikZ diagram source</p>'
+            '<p class="admonition-title">Diagram unavailable. TikZ diagram source</p>'
         )
         translator.body.append("<pre><code>" + source + "</code></pre>")
         opened = True

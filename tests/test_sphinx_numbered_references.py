@@ -45,15 +45,15 @@ class SphinxNumberedReferencesTests(unittest.TestCase):
 \begin{document}
 \section{First}
 \begin{equation}a=1\label{earlier}\end{equation}
-Forward: \ref{parent}, \eqref{child}, \ref{row}, \ref{theorem}, \ref{figure}.
-\section{Second}
+Forward: \ref{parent}, \eqref{child}, \ref{row}, \ref{theorem}, \ref{figure}, \ref{mainalias}, \ref{otheralias}.
+\section{Second}\label{mainalias}\label{mainalias}\label{otheralias}
 \begin{subequations}\label{parent}
 \begin{equation}x=1\label{child}\end{equation}
 \begin{align}y&=2\label{row}\\z&=3\notag\end{align}
 \end{subequations}
 \begin{theorem}\label{theorem}Statement.\end{theorem}
 \begin{figure}\caption{A figure}\label{figure}\end{figure}
-Back: \ref{parent}, \eqref{child}, \ref{row}, \ref{theorem}, \ref{figure}, \eqref{earlier}.
+Back: \ref{parent}, \eqref{child}, \ref{row}, \ref{theorem}, \ref{figure}, \ref{mainalias}, \ref{otheralias}, \eqref{earlier}.
 \end{document}"""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -65,7 +65,7 @@ Back: \ref{parent}, \eqref{child}, \ref{row}, \ref{theorem}, \ref{figure}, \eqre
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             aux = (root / "fixture.aux").read_text(encoding="utf-8")
             numbers = dict(re.findall(r"\\newlabel\{([^{}]+)\}\{\{([^{}]*)\}\{", aux))
-            keys = ("parent", "child", "row", "theorem", "figure", "earlier")
+            keys = ("parent", "child", "row", "theorem", "figure", "mainalias", "otheralias", "earlier")
             self.assertTrue(all(key in numbers for key in keys), numbers)
 
             sphinx = root / "source"
@@ -76,6 +76,7 @@ Back: \ref{parent}, \eqref{child}, \ref{row}, \ref{theorem}, \ref{figure}, \eqre
             )
             document = string_to_tree(source, latex_numbering=True)
             split_document_to_files(document, str(sphinx), depth=2, include_bibliography=False)
+            self.assertIn("(otheralias_0)=\n# 2 Second", (sphinx / "second.md").read_text(encoding="utf-8"))
             output = root / "html"
             result = subprocess.run(
                 [sys.executable, "-m", "sphinx", "-W", "-b", "html", str(sphinx), str(output)],

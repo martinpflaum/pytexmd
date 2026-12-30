@@ -363,12 +363,42 @@ class BookCounters:
         pdf_numbers = {target: number for key, number in (pdf_labels or {}).items()
                        for target in labels.targets.get(key, ())}
 
-        def printed_number(number, targets):
-            return next((pdf_numbers[target] for target in targets if target in pdf_numbers), number)
+        from ..audit import active
+        audit = active.get()
 
-        def float_number(counter, owner):
-            targets = (label.target for label in owner.all_childs()
-                       if isinstance(label, figures.FloatLabel) and label.owner is owner)
+        def printed_number(number, targets):
+            result = None
+            for target in targets:
+                if not target:
+                    continue
+                if audit and number:
+                    audit.compare(target.rsplit("_", 1)[0], number, pdf_numbers.get(target))
+                if result is None and target in pdf_numbers:
+                    result = pdf_numbers[target]
+            return number if result is None else result
+
+        def float_targets(owner):
+            return [label.target for label in owner.all_childs()
+                    if isinstance(label, figures.FloatLabel) and label.owner is owner]
+
+        # A main caption can come before or after its subfigures. Resolve
+        # their references once the parent has received its printed number.
+        panels = defaultdict(list)
+
+        def number_panels(owner):
+            for index, (panel, caption) in enumerate(panels.pop(owner), 1):
+                letter = _format_counter(index, "alph")
+                caption.kind, caption.number = panel.kind, letter
+                suffix = f"({letter})" if panel.legacy_subfigure else letter
+                targets = float_targets(panel)
+                reference = printed_number(owner.number + suffix, targets)
+                for target in targets:
+                    labels.names[target] = reference
+
+        def statement_number(counter, statement):
+            targets = list(statement.body_labels)
+            targets.extend(child.target for child in statement.children or ()
+                           if isinstance(child, text.ProofLabel))
             return printed_number(self.step(counter), targets)
 
         current = ""
@@ -421,13 +451,17 @@ class BookCounters:
                 if node.command == "refstepcounter":
                     current = self.print_number(node.arguments[0])
             elif isinstance(node, tables.Table) and node.longtable:
-                current = float_number("table", node)
+                current = printed_number(self.step("table"), float_targets(node))
             elif isinstance(node, figures.CaptionElement) and not node.starred:
                 owner = node.search_on_func(lambda item: isinstance(item, figures.FloatElement)
                                             or isinstance(item, tables.Table) and item.longtable)
                 if isinstance(owner, figures.FloatElement) and owner.kind in {"figure", "table", "algorithm"}:
-                    current = float_number(owner.kind, owner)
+                    current = owner.number = printed_number(self.step(owner.kind), float_targets(owner))
                     node.kind, node.number = owner.kind, current
+                elif isinstance(owner, figures.FloatElement) and owner.kind in {"subfigure", "subtable"}:
+                    outer = owner.parent.search_class(figures.FloatElement)
+                    if outer is not None and owner.kind == "sub" + outer.kind:
+                        panels[outer].append((owner, node))
                 elif isinstance(owner, tables.Table):
                     node.kind, node.number = "table", current
             elif isinstance(node, figures.FloatLabel):
@@ -437,13 +471,13 @@ class BookCounters:
                 if node.is_numbered():
                     counter = node.command_name[1:]
                     if (self.mainmatter or counter != "chapter") and _SECTION_LEVEL[counter] <= self.values["secnumdepth"]:
-                        current = node.number = printed_number(self.step(counter), (node.label,))
-                if node.label:
-                    labels.names[node.label] = current
+                        current = node.number = printed_number(self.step(counter), node.section_labels)
+                for target in node.section_labels:
+                    labels.names[target] = current
             elif isinstance(node, text.ParaElement) and self.para_counter:
-                current = node.number = printed_number(self.step(self.para_counter[1]), node.body_labels)
+                current = node.number = statement_number(self.para_counter[1], node)
             elif isinstance(node, text.TheoremElement) and node.counter:
-                current = node.number = printed_number(self.step(node.counter), node.body_labels)
+                current = node.number = statement_number(node.counter, node)
             elif isinstance(node, enumitem.EnumerationItem):
                 if node.index is not None:
                     owner = node.search_class(enumitem.Enumeration)
@@ -463,6 +497,7 @@ class BookCounters:
                             prefix += enumeration_values[2]
                         current = prefix + value
                 if node.label:
+                    current = printed_number(current, (node.label,))
                     labels.names[node.label] = current
             elif isinstance(node, equations.DefaultEquation) and node.numberable:
                 node.apply_numbers(lambda: self.step("equation"), printed_number)
@@ -472,12 +507,16 @@ class BookCounters:
                 labels.names[node.target] = current
             for child in node.children or ():
                 visit(child)
+            if node in panels and node.number:
+                number_panels(node)
             if isinstance(node, enumitem.Enumeration):
                 enumeration_values.pop()
             if scoped:
                 current = saved
 
         visit(document)
+        if audit and pdf_labels is not None:
+            audit.numbering["unchecked"] = sorted(set(pdf_labels) - audit.numbering["compared"].keys())
         labels.names.update(pdf_numbers)
         if htmlonly_depth:
             from .extended import report

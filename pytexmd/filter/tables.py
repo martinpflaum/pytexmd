@@ -275,8 +275,15 @@ class Table(core.Element):
         if caption:
             _, rest = optional(content[caption.end():])
             _, rest = argument(rest)
-            consumed = len(content) - len(rest)
-            self.prefix = Wrapped(content[caption.start():consumed], self)
+            caption_text = content[caption.start():len(content) - len(rest)]
+            if longtable:
+                # Caption labels precede the header row. Parsing them as a
+                # cell can wrap the label in math and lose the table target.
+                labels = re.match(r"(?:\s*\\label\s*\{[^{}]*\})+", rest)
+                if labels:
+                    caption_text = labels[0] + caption_text
+                    rest = rest[labels.end():]
+            self.prefix = Wrapped(caption_text, self)
             self.children.append(self.prefix)
             content = content[:caption.start()] + rest
         # Keep the first header, omit repetitions intended for subsequent pages.
@@ -318,7 +325,12 @@ class Table(core.Element):
                     count, rest = argument(rest)
                     if not multi_column:
                         _, rest = optional(rest)
-                    layout, rest = argument(rest)
+                    if not multi_column and rest.lstrip().startswith(("*", "=")):
+                        # The natural-width and column-width tokens may be
+                        # supplied without braces, e.g. \multirow{3}*{...}.
+                        layout, rest = rest.lstrip()[0], rest.lstrip()[1:]
+                    else:
+                        layout, rest = argument(rest)
                     if not multi_column:
                         _, rest = optional(rest)
                     inner, rest = argument(rest)

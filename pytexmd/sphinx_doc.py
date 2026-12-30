@@ -196,7 +196,8 @@ def make_html(output_dir: str, raise_on_error: bool = False) -> Optional[Path]:
         source_dir = os.path.join(output_dir, "source")
         build_dir = os.path.join(output_dir, "build")
         _ensure_mathjax_manual_tags(source_dir)
-        result = sphinx_build(["-M", "html", source_dir, build_dir])
+        result = sphinx_build(["-M", "html", source_dir, build_dir,
+                               "-w", str(Path(output_dir) / "sphinx-warnings.log")])
         if result != 0:
             raise RuntimeError(f"Sphinx HTML build failed with exit code {result}")
         print(f"Sphinx documentation built successfully at {build_dir}")

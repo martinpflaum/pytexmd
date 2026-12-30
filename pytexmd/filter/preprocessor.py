@@ -506,16 +506,44 @@ def execute_on_pattern(string: str, arg_num: int, command_name: str, command_pat
 
     return out
 
-def _literal_branches(source):
-    """Select literal TeX branches, leaving unmatched conditionals intact."""
-    if r"\iffalse" not in source and r"\iftrue" not in source:
+
+_BRANCH_TOKEN = re.compile(r"\\newif\s*\\if([A-Za-z@]+)|\\(?:[A-Za-z@]+|[^\n])|[{}]")
+
+
+def _literal_branches(source, switches=None, *, resolve_switches=False):
+    """Select literal and directly assigned TeX switches in source order."""
+    if not resolve_switches and r"\iffalse" not in source and r"\iftrue" not in source:
         return source
+    if switches is None:
+        switches = {}
     stack = []
+    groups = []
     output = []
     cursor = 0
-    for token in _CONTROL_SEQUENCE.finditer(source):
+    for token in _BRANCH_TOKEN.finditer(source):
         command = token[0]
-        if command in (r"\iffalse", r"\iftrue"):
+        if resolve_switches and not stack:
+            if command in ("{", r"\begingroup"):
+                groups.append(switches.copy())
+            elif command in ("}", r"\endgroup") and groups:
+                switches.clear()
+                switches.update(groups.pop())
+        if token[1]:
+            if resolve_switches and not stack:
+                switches[token[1]] = False
+                output.append(source[cursor:token.start()])
+                cursor = token.end()
+            continue
+        # Recurse into the selected branch before applying assignments there.
+        if switches and not stack and command.endswith(("true", "false")):
+            enabled = command.endswith("true")
+            name = command[1:-4] if enabled else command[1:-5]
+            if name in switches:
+                switches[name] = enabled
+                output.append(source[cursor:token.start()])
+                cursor = token.end()
+                continue
+        if command in (r"\iffalse", r"\iftrue") or (command.startswith(r"\if") and command[3:] in switches):
             stack.append((token, None))
         elif stack and command.startswith(r"\if") and command not in (r"\iff", r"\ifthenelse"):
             stack.append((None, None))
@@ -526,11 +554,11 @@ def _literal_branches(source):
             if stack or opening is None:
                 continue
             output.append(source[cursor:opening.start()])
-            if opening[0] == r"\iftrue":
+            if opening[0] == r"\iftrue" or switches.get(opening[0][3:], False):
                 branch = source[opening.end():alternate.start() if alternate else token.start()]
             else:
                 branch = source[alternate.end():token.start()] if alternate else ""
-            output.append(_literal_branches(branch))
+            output.append(_literal_branches(branch, switches, resolve_switches=resolve_switches))
             cursor = token.end()
     output.append(source[cursor:])
     return "".join(output)
@@ -622,7 +650,10 @@ def do_commands(string: str, mathjax_macros=None) -> str:
         elif name not in _CONVERTER_COMMANDS and _CONTROL_SEQUENCE.fullmatch(name):
             definition = (count, default, body, default_flag, delimiter)
             if match[1] in ("providecommand", "providecommandx"):
-                commands.setdefault(name, definition)
+                # Bibliography generators provide print-only fallbacks for
+                # commands that already have native HTML renderers.
+                if name not in (r"\href", r"\url", r"\texttt"):
+                    commands.setdefault(name, definition)
             else:
                 commands[name] = definition
         cursor = len(string) - len(rest)
@@ -836,6 +867,10 @@ def run_preprocessor(string: str, mathjax_macros=None) -> str:
     string = clean_junk_safe(string)
     string = do_commands(string, mathjax_macros)
     string = do_newenvironment(string)
+    # Read user switches after expansion. A switch in a macro body takes
+    # effect at the call site, never when the macro is defined.
+    if r"\newif" in string:
+        string = _literal_branches(string, resolve_switches=True)
     string = _replace_math_conditionals(string)
     # The main pipeline also expands column types after this function. Doing
     # it here lets footnote repair identify automatic math cells; the second

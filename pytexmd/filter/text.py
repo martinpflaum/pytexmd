@@ -75,6 +75,16 @@ def _render_admonition(title: str, css_class: str, body: str, fence: str, target
 
 def _render_emphasis(children, marker):
     content = "".join(child.to_string() for child in children)
+    # Keep display directives and their labels outside inline formatting.
+    # Otherwise the closing marker can also swallow the next directive.
+    blocks = re.split(r"(?m)(^(?:\([^\n]+\)=\n)*:{3,}\{math\}[^\n]*\n[\s\S]*?^:{3,}[ \t]*$)", content)
+    if len(blocks) > 1:
+        return "".join(part if i % 2 else _emphasize_text(part, marker)
+                       for i, part in enumerate(blocks))
+    return _emphasize_text(content, marker)
+
+
+def _emphasize_text(content, marker):
     stripped = content.strip()
     if not stripped:
         return content
@@ -416,6 +426,8 @@ class ParaElement(Element):
         for child in self.children:
             out += child.to_string()
         _, _, body = out.rstrip().partition("\n")
+        if not out.strip():
+            return self.number + "\n\n" if self.number else ""
         title = f"Paragraph {self.number}" if self.number else "Paragraph"
         return _render_admonition(title, self.admonition_class, body, colons, self.body_labels)
 
@@ -471,7 +483,7 @@ class ParaSearcher(Searcher):
 
         content = content.strip()
         if content == "":
-            return pre, Undefined("", parent), remaining
+            return pre, ParaElement(parent), remaining
 
         out = ParaElement(parent)
         out.children = []

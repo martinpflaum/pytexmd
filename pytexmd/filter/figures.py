@@ -17,9 +17,11 @@ def optional_argument(content):
 
 
 class FloatElement(Element):
-    def __init__(self, content, parent, kind):
+    def __init__(self, content, parent, kind, *, legacy_subfigure=False):
         super().__init__(content, parent)
         self.kind = kind.rstrip("*")
+        self.legacy_subfigure = legacy_subfigure
+        self.number = None
 
     def _after_finish_up(self):
         self.fence = ":" * max(3, self._max_child_colon_count + 1)
@@ -107,7 +109,11 @@ class CaptionElement(Element):
         self.kind = None
 
     def to_string(self):
-        prefix = f"{self.kind.title()} {self.number}: " if self.number is not None else ""
+        prefix = ""
+        if self.kind in ("subfigure", "subtable"):
+            prefix = f"({self.number}) "
+        elif self.number is not None:
+            prefix = f"{self.kind.title()} {self.number}: "
         return "\n\n" + prefix + "".join(c.to_string() for c in self.children).strip() + "\n\n"
 
 

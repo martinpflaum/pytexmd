@@ -172,6 +172,8 @@ def ref_call(org: str, *, owner=None, equation_parentheses=True) -> str:
             number, url = external
             text = html.escape(number)
             return f"[{text}](<{url}>)" if url else text
+        from ..audit import record
+        record("reference", org)
         print(f"WARNING: unresolved LaTeX reference: {org}")
         return f"[unresolved: {org}]"
     labels = labels_for(owner)
@@ -711,14 +713,20 @@ class SectionLike(StructureMaker):
     """Element for section-like LaTeX commands.
 
     """
+    _leading_label = re.compile(r"\\label\s*\{([^{}]*)\}\s*")
+
     def __init__(self, modifiable_content:str, parent,command_name:str, name:str):
-        modifiable_content = modifiable_content.lstrip().rstrip()
-        if modifiable_content.startswith("\\label"):
-            pre,content,post = splitting.begin_end_split(modifiable_content,"\\label{","}")
-            modifiable_content = post.lstrip().rstrip()
-            self.label = label_call(content, LabelType.SECTION_LIKE, owner=parent)
-            
-        super().__init__(modifiable_content,parent)
+        # All labels immediately after a heading belong to that heading. A
+        # leftover MyST anchor would attach to the next theorem or paragraph.
+        content = modifiable_content.strip()
+        self.section_labels = []
+        offset = 0
+        while match := self._leading_label.match(content, offset):
+            target = label_call(match[1].strip(), LabelType.SECTION_LIKE, owner=parent)
+            self.section_labels.append(target)
+            offset = match.end()
+        self.label = self.section_labels[0] if self.section_labels else None
+        super().__init__(content[offset:], parent)
         self.name = name
         self.command_name = command_name
         self.current_number = 0
@@ -742,7 +750,9 @@ class SectionLike(StructureMaker):
         return make_myst_comment(f"{SEC_PREFIX_END}{self.command_name}{self.name}")
     
     def to_string(self) -> str:
-        comment = make_myst_comment(f"{SEC_DEF_SPLITTER}{self.command_name}{SEC_DEF_SPLITTER}{self.name}{SEC_DEF_SPLITTER}")
+        # A blank line ends any preceding Markdown HTML block before
+        # the section markers, labels and heading.
+        comment = "\n" + make_myst_comment(f"{SEC_DEF_SPLITTER}{self.command_name}{SEC_DEF_SPLITTER}{self.name}{SEC_DEF_SPLITTER}")
         begin_comment = self.get_begin_comment()
         end_comment = self.get_end_comment()
 
@@ -761,8 +771,8 @@ class SectionLike(StructureMaker):
     def render_heading(self):
         prefix = f"{self.number} " if self.number else ""
         start = "\n"
-        if self.label is not None:
-            start += f"({self.label})=\n"
+        for target in self.section_labels:
+            start += f"({target})=\n"
         command = self.command_name.rstrip("*") if self.nav_heading else self.command_name
         return (start + SECTION_LIKE_COMMANDS_TO_BEGIN[command] + prefix
                 + self.name.strip() + SECTION_LIKE_COMMANDS_TO_END[command] + "\n\n")
@@ -822,6 +832,11 @@ class SectionLikeSearcher(Searcher):
         if opt is not None:
             _, content = opt
         name,content = splitting.split_on_first_brace(content)
+        # A label inside a heading names the same section as one after it.
+        embedded = re.findall(r"\\label\s*\{[^{}]*\}", name)
+        if embedded:
+            name = re.sub(r"\\label\s*\{[^{}]*\}", "", name).strip()
+            content = "".join(embedded) + content
         boundary = self.boundary.search(content)
         split_at = boundary.start() if boundary else len(content)
         matter_boundary = re.search(r"(?<!\\)\\(?:frontmatter|mainmatter|matinmatter|appendix|backmatter)(?![A-Za-z])", content)
@@ -875,7 +890,7 @@ class Document(StructureMaker):
     def footnote_definitions(self):
         definitions = {}
         for name, definition in self.footnotes:
-            lines = definition.to_string().strip().splitlines() or [""]
+            lines = definition.to_string().replace("BACKSLASHDOLLAR", r"\$").strip().splitlines() or [""]
             definitions[name] = (f"[^{name}]: " + lines[0]
                                  + "".join("\n    " + line for line in lines[1:]) + "\n")
         return definitions
@@ -887,7 +902,8 @@ class Document(StructureMaker):
         if include_footnotes:
             for definition in self.footnote_definitions().values():
                 out += "\n\n" + definition
-        return out
+        # Preserve the escape for MyST so literal prices cannot open math.
+        return out.replace("BACKSLASHDOLLAR", r"\$")
 
     def get_structures(self)->List[SectionStructure]:
         out = []

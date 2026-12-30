@@ -65,11 +65,17 @@ def string_to_tree(string: str, *, latex_numbering: bool = False, mathjax_macros
         ```
     """
     string, literals = extended.protect_literals(string)
-    string = antibugs.no_more_bugs_begin(string)
+    string = antibugs.no_more_bugs_begin(string, rename_labels=False)
     original_preamble = string.partition(r"\begin{document}")[0]
     hevea = re.search(r"\\usepackage(?:\s*\[[^]]*\])?\s*\{(?:\s*[^,{}]+\s*,)*\s*hevea\s*(?:,|\})", original_preamble)
     
     string = preprocessor.run_preprocessor(string, mathjax_macros)
+    # Count definitions only after removing inactive branches and expanding
+    # wrappers. A label in a discarded draft cannot shadow a real target.
+    string = re.sub(r"\\thlabel(?=\s*\{)", lambda _: r"\label", string)
+    string = re.sub(r"(\\item\s*)\$\s*(\\label\s*\{[^{}]*\})\s*\$", r"\1\2", string)
+    string = antibugs.label_renamer(string)
+    string = extended.pair_footnotes(string)
     if graphics_resolver is not None:
         string = graphics_resolver(string)
     string = preprocessor.expand_column_types(string)
@@ -436,7 +442,7 @@ def _get_inter_and_trailing_content(section):
 _MARKED_HEADING = re.compile(
     rf"(?P<marker><!-- {core.SEC_DEF_SPLITTER}(?P<command>\\[a-z]+\*?){core.SEC_DEF_SPLITTER}"
     rf"[^\n]* -->\n(?:{core.MATTER_MARKER}\n)?<!-- {core.SEC_PREFIX_BEGIN}[^\n]* -->"
-    r"\n+(?:\([^\n]*\)=\n)?)(?P<hashes>#{1,6}) "
+    r"\n+(?:\([^\n]*\)=\n)*)(?P<hashes>#{1,6}) "
 )
 
 

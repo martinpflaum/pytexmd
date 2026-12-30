@@ -272,6 +272,9 @@ def convert_bbl_to_bib(bbl_content: str) -> str:
     Returns:
         BibTeX .bib database string with one ``@misc`` entry per bibitem.
     """
+    # Ignore disabled entries before splitting on \bibitem. Keep percent
+    # escapes in URLs and other inline content intact.
+    bbl_content = re.sub(r"(?m)^[ \t]*%[^\n]*", "", bbl_content)
     wrapper = Undefined(bbl_content, None)
     wrapper.expand([TheBibliography])
     for child in (wrapper.children or []):

@@ -63,7 +63,9 @@ def no_more_dolar_bugs_begin(input: str) -> str:
         >>> no_more_dolar_bugs_begin("Price is \\$5")
         'Price is BACKSLASHDOLLAR5'
     """
-    input = input.replace("\\$","BACKSLASHDOLLAR")
+    # A line break followed by math (two backslashes and a dollar)
+    # must leave the opening delimiter visible to the math parser.
+    input = re.sub(r"(?<!\\)((?:\\\\)*)\\\$", r"\1BACKSLASHDOLLAR", input)
     return input
     
 def no_more_dolar_bugs_end(input: str) -> str:
@@ -156,7 +158,10 @@ def ref_strip(string:str)->str:
     return out
 
 def label_renamer(string: str) -> str:
-    pattern = re.compile(r"\\(label|ref)\{([^{}]*)\}")
+    # Macro parameters are placeholders, not repeated label definitions.
+    # Ignore any draft appended after the manuscript's end.
+    string, end, trailing = string.partition(r"\end{document}")
+    pattern = re.compile(r"\\(label|ref)\{((?![^{}]*#[1-9])[^{}]*)\}")
     positions = defaultdict(list)
     for match in pattern.finditer(string):
         if match[1] == "label":
@@ -174,9 +179,9 @@ def label_renamer(string: str) -> str:
                 key += f"_duplicate_{index + 1}"
         return f"\\{command}{{{key}}}"
 
-    return pattern.sub(rename, string)
+    return pattern.sub(rename, string) + end + trailing
 
-def no_more_bugs_begin(input: str) -> str:
+def no_more_bugs_begin(input: str, *, rename_labels=True) -> str:
     """
     Applies a series of bug fixes to the input string at the beginning of processing.
 
@@ -194,7 +199,8 @@ def no_more_bugs_begin(input: str) -> str:
     input = no_more_html_bugs(input)
     input = no_more_dolar_bugs_begin(input)
     input = no_more_textup_bugs_begin(input)
-    input = label_renamer(input)
+    if rename_labels:
+        input = label_renamer(input)
     
     return input
 

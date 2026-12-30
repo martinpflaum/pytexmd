@@ -322,6 +322,10 @@ Proof content.
 ```
 
 Content after a failed TikZ render.
+
+```{tikz}
+\\draw (0,0) circle (0.25);
+```
 """,
                 encoding="utf-8",
             )
@@ -346,6 +350,8 @@ Content after a failed TikZ render.
         self.assertIn("thiscommanddoesnotexist", html)
         if r"\draw[-&gt;]" not in html:
             self.assertRegex(html, r'<img [^>]*src="[^"]*tikz-[^"]+\.(?:png|svg)"')
+            after = html.split("Content after a failed TikZ render.", 1)[1]
+            self.assertRegex(after, r'<img [^>]*src="[^"]*tikz-[^"]+\.(?:png|svg)"')
 
 
 if __name__ == "__main__":

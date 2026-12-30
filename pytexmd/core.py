@@ -71,10 +71,12 @@ def process_file(
     single_page: bool = False,
     external_label_file=None,
     pdf_aux_file=None,
+    aux_mode: str = "off",
     appendix_counter_formats=None,
     external_url_template=None,
     allow_pdf_tex_compile: bool = False,
     latex_search_paths=(),
+    source_encoding: str = "utf-8",
 ) -> None:
     """Process a LaTeX file and generate documentation.
 
@@ -87,9 +89,11 @@ def process_file(
         output_suffix (str, optional): Suffix for output files. Defaults to ".md".
         mathjax_macros (dict, optional): MathJax macro definitions for conf.py.
         pdf_aux_file: Auxiliary file from the matching PDF build, used with LaTeX numbering.
+        aux_mode: "off", "auto" or "strict". Only enable compilation for trusted sources.
         allow_pdf_tex_compile (bool): Compile PDF+LaTeX overlays with TeX. Only
             enable for trusted projects; TeX is not sandboxed. Defaults to False.
         latex_search_paths: Ordered fallback directories for includes and named bibliographies.
+        source_encoding: Text encoding for the main and included LaTeX files.
 
     Returns:
         None
@@ -97,10 +101,46 @@ def process_file(
     Example:
         process_file("main.tex", "docs")
     """
-    latex_content = load_tex_file(input_file, exclude_directories=(output_folder,), search_paths=latex_search_paths)
+    from .audit import Audit, active
+    from .auxiliary import MODES, resolve_numbers
+    if aux_mode not in MODES or (pdf_aux_file is not None and aux_mode != "off"):
+        raise ValueError("Choose aux_mode off, auto or strict. Explicit pdf_aux_file requires off.")
+    latex_search_paths = tuple(latex_search_paths)
+    latex_content = load_tex_file(input_file, exclude_directories=(output_folder,),
+                                  search_paths=latex_search_paths, source_encoding=source_encoding)
+    audit = Audit(input_file, aux_mode, source_encoding)
+    audit.sources = list(dict.fromkeys([str(audit.tex), *latex_content.tex_files.values()]))
+    if aux_mode != "off":
+        pdf_labels = resolve_numbers(input_file, output_folder, latex_search_paths, aux_mode, audit.numbering)
+    elif pdf_aux_file is not None:
+        from .external_refs import load_pdf_labels
+        pdf_labels = load_pdf_labels(pdf_aux_file)
+        audit.numbering["status"] = "provided"
+    else:
+        pdf_labels = None
+    token = active.set(audit)
+    try:
+        _convert(input_file, output_folder, depth, output_suffix, project_name, author, version,
+                 mathjax_macros, latex_numbering or aux_mode != "off" or pdf_labels is not None,
+                 single_page, external_label_file, appendix_counter_formats, external_url_template,
+                 allow_pdf_tex_compile, latex_content, pdf_labels)
+    finally:
+        active.reset(token)
+    report_path = audit.write(output_folder)
+    differences = audit.numbering["differences"]
+    if differences:
+        message = f"{len(differences)} numbering differences from LaTeX. See {report_path}"
+        if aux_mode == "strict":
+            raise RuntimeError(message)
+        print("WARNING:", message)
+
+
+def _convert(input_file, output_folder, depth, output_suffix, project_name, author, version,
+             mathjax_macros, latex_numbering, single_page, external_label_file,
+             appendix_counter_formats, external_url_template, allow_pdf_tex_compile,
+             latex_content, pdf_labels):
     file_string = latex_content.content
-    from .external_refs import load_external_labels, load_pdf_labels
-    pdf_labels = load_pdf_labels(pdf_aux_file) if pdf_aux_file is not None else None
+    from .external_refs import load_external_labels
     external_labels = load_external_labels(file_string, input_file, external_label_file, external_url_template)
     create_sphinx_documentation(output_folder,project_name,author,version)
     source_folder = os.path.join(output_folder, "source")
@@ -177,7 +217,10 @@ def process_file(
 
         class RecoveringBibtexParser(BibtexParser):
             def process_entry(self, entry_type, key, fields):
-                if key in self.data.entries:
+                # Pybtex assigns a synthetic key to keyless records.
+                if key is None:
+                    self.recovered = True
+                elif key in self.data.entries:
                     print(f"Warning: {path}: repeated bibliography entry {key}; keeping the first")
                     self.recovered = True
                     return
@@ -197,6 +240,29 @@ def process_file(
         parser.recovered = False
         try:
             bibliography = parser.parse_file(path)
+            # Translate BibLaTeX fields that Pybtex's BibTeX styles do not
+            # recognize. Preserve explicit BibTeX fields when both exist.
+            for entry in bibliography.entries.values():
+                fields = entry.fields
+                # Some bibliography exports put pairs of numeric catalogue
+                # identifiers in the URL field. Keep them as plain text.
+                if re.fullmatch(r"\d{7},(?:\d{4}\.\d{5})?", fields.get("url", "")):
+                    identifiers = fields.pop("url").rstrip(",")
+                    fields["note"] = " ".join(filter(None, (fields.get("note"), identifiers)))
+                    parser.recovered = True
+                if entry.type == "thesis":
+                    kind = fields.get("type", "").casefold()
+                    entry.type = kind if kind in ("phdthesis", "mastersthesis") else "misc"
+                    entry.original_type = entry.type
+                    if "institution" in fields:
+                        fields.setdefault("school", fields["institution"])
+                    parser.recovered = True
+                if "journal" not in fields and "journaltitle" in fields:
+                    fields["journal"] = fields["journaltitle"]
+                    parser.recovered = True
+                if "year" not in fields and (year := re.match(r"\d{4}\b", fields.get("date", ""))):
+                    fields["year"] = year[0]
+                    parser.recovered = True
             duplicates = [key for key in bibliography.entries if key.casefold() in citation_keys_folded]
             for key in duplicates:
                 del bibliography.entries[key]

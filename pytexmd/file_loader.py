@@ -147,7 +147,7 @@ def _clean_latex(text: str) -> str:
     return re.sub(r'\s+', ' ', text).strip()
 
 
-def load_tex_file(file_name: str, exclude_directories=(), *, search_paths=()) -> LatexFile:
+def load_tex_file(file_name: str, exclude_directories=(), *, search_paths=(), source_encoding="utf-8") -> LatexFile:
     r"""Load a LaTeX file and its associated resources recursively.
 
     Expands all \input{} commands in the main file, and collects all .tex, .bib, and image files
@@ -157,6 +157,7 @@ def load_tex_file(file_name: str, exclude_directories=(), *, search_paths=()) ->
         file_name (str): Path to the main LaTeX file.
         exclude_directories: Output directories to omit from resource discovery.
         search_paths: Ordered fallback directories for includes and named bibliographies.
+        source_encoding: Text encoding of the manuscript and its included TeX files.
 
     Returns:
         LatexFile: A named tuple containing the expanded content and dictionaries of found files.
@@ -178,10 +179,8 @@ def load_tex_file(file_name: str, exclude_directories=(), *, search_paths=()) ->
         Returns:
             str: Contents of the file.
         """
-        data = None
-        with open(file_name, 'r', encoding='utf-8') as f:
-            data = f.read()
-        return data
+        with open(file_name, "r", encoding=source_encoding) as f:
+            return f.read()
     
     # Get the folder where file_name resides
     #folder_path = os.path.dirname(file_name)
@@ -256,6 +255,43 @@ def load_tex_file(file_name: str, exclude_directories=(), *, search_paths=()) ->
     print(f"Image files: {image_files}")
 
     content = load_file(file_name)
+    # Authors often put statement declarations and equation wrappers in a
+    # local style file. Import only complete, simple structural declarations.
+    # Do not execute package code or search the system TeX installation.
+    preamble, begin, body = content.partition(r"\begin{document}")
+    loaded_styles = set()
+
+    def package_declarations(match):
+        declarations = [match[0]]
+        for package in match[1].split(","):
+            package = package.strip()
+            if not re.fullmatch(r"[\w.-]+", package) or package in loaded_styles:
+                continue
+            path = os.path.join(os.path.dirname(file_name), package + ".sty")
+            if not os.path.isfile(path):
+                continue
+            loaded_styles.add(package)
+            try:
+                lines = load_file(path).splitlines()
+            except UnicodeDecodeError:
+                continue
+            for line in lines:
+                line = line.partition("%")[0].strip()
+                if line == r"\endinput":
+                    break
+                if re.fullmatch(r"\\newtheorem\*?\s*\{\w+\}(?:\[[^\]]*\])?\{[^{}]+\}(?:\[[^\]]*\])?", line):
+                    declarations.append(line)
+                elif re.fullmatch(
+                    r"\\newcommand\{\\[a-zA-Z]+\}\[1\]\{(?:\\(?:label|ref|eqref)\{#1\}"
+                    r"|\\begin\{(\w+\*?)\}#1\\end\{\1\})\}", line
+                ):
+                    declarations.append(line)
+        return "\n".join(declarations)
+
+    if begin:
+        preamble = re.sub(r"(?m)^[ \t]*\\usepackage(?:\[[^\]]*\])?\{([^{}]+)\}",
+                          package_declarations, preamble)
+        content = preamble + begin + body
 
     def remove_extensions(file_name: str) -> str:
         """Strip a single trailing known extension from a basename."""
@@ -380,6 +416,12 @@ def load_tex_file(file_name: str, exclude_directories=(), *, search_paths=()) ->
                 return ""
             _resolved_input_dirs.add(os.path.dirname(filename))
             child = load_file(filename)
+            # An epslatex overlay's local macros set up the picture and its
+            # axis labels. Keep them inside the drawing, out of the manuscript.
+            if (child.lstrip().startswith("% GNUPLOT: LaTeX picture")
+                    and r"\begin{picture}" in child and r"\end{picture}" in child):
+                return (r"\begin{tikzpicture}\node[inner sep=0pt]{" + "\n" + child
+                        + "\n" + r"};\end{tikzpicture}")
             if match["input_cmd"] == "subfile":
                 body = re.search(r"\\begin\s*\{document\}(.*?)\\end\s*\{document\}", child, re.DOTALL)
                 if body:

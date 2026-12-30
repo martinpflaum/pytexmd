@@ -15,6 +15,8 @@ from urllib.parse import unquote
 from .config import DEFAULT_MATHJAX_MACROS
 from .core import process_file
 from .hub import _IMG_TAG_RE, _img_attributes, generate_hub
+from .audit import check_html
+from .auxiliary import MODES
 from .sphinx_doc import make_html
 
 
@@ -154,9 +156,18 @@ def _check_tikz(book_id, html_dir):
     print(f"Verified {count} TikZ images for {book_id}", flush=True)
 
 
+def _revision(folder):
+    return subprocess.check_output(["git", "-C", str(folder), "rev-parse", "HEAD"],
+                                   text=True).strip()
+
+
 def _build_book(book_id, book, hub_version, cache, config_dir, search_entries, resolve_search_paths, *, require_tikz=False):
     book_version = book["version"]
+    from importlib.metadata import version
     versions = [hub_version, book_version, {
+        "pytexmd": version("pytexmd"),
+        "aux_mode": book["aux_mode"],
+        "source_encoding": book.get("source_encoding", "utf-8"),
         "latex_numbering": book.get("latex_numbering", True),
         "single_page": book.get("single_page", False),
         "pdf_aux_file": book.get("pdf_aux_file"),
@@ -196,6 +207,8 @@ def _build_book(book_id, book, hub_version, cache, config_dir, search_entries, r
                 depth=book.get("depth", 3),
                 mathjax_macros={**DEFAULT_MATHJAX_MACROS, **book.get("mathjax_macros", {})},
                 latex_numbering=book.get("latex_numbering", True),
+                aux_mode=book["aux_mode"],
+                source_encoding=book.get("source_encoding", "utf-8"),
                 single_page=book.get("single_page", False),
                 latex_search_paths=search_paths,
                 pdf_aux_file=_checkout_file(checkout, book["pdf_aux_file"], f"{book_id}.pdf_aux_file")
@@ -207,11 +220,24 @@ def _build_book(book_id, book, hub_version, cache, config_dir, search_entries, r
             raise RuntimeError(f"Sphinx did not produce a complete HTML site for {book_id}")
         if require_tikz:
             _check_tikz(book_id, built)
+        failures = check_html(built)
+        if failures:
+            raise RuntimeError(f"HTML validation failed for {book_id}:\n" + "\n".join(failures))
 
         # Publish only a completed entry. The cache excludes clones and Sphinx doctrees.
         staged = work / book_id
         (staged / "build").mkdir(parents=True)
         shutil.move(str(built), staged / "build" / "html")
+        shutil.copyfile(sphinx / "conversion-report.json", staged / "conversion-report.json")
+        if (sphinx / "sphinx-warnings.log").exists():
+            shutil.copyfile(sphinx / "sphinx-warnings.log", staged / "sphinx-warnings.log")
+        manifest = {"revision": _revision(checkout), "pytexmd": version("pytexmd"),
+                    "dependencies": {name: _revision(work / name) for name in dependencies},
+                    "search_paths": [{"paths": entry["paths"], "revision": _revision(path)}
+                                     if isinstance(entry, dict) else {"path": str(entry)}
+                                     for entry in search_entries
+                                     for path in resolve_search_paths([entry])[:1]]}
+        (staged / "build-inputs.json").write_text(json.dumps(manifest, indent=2), encoding="utf8")
         if book.get("repository_pdf"):
             pdf = _checkout_file(checkout, book["repository_pdf"], f"{book_id}.repository_pdf")
             shutil.copyfile(pdf, staged / "book.pdf")
@@ -254,6 +280,10 @@ def build_hub(config_path, output, cache_dir):
             raise ValueError(f"{book_id}.mathjax_macros must be a JSON object")
         if not isinstance(book.get("latex_numbering", True), bool):
             raise ValueError(f"{book_id}.latex_numbering must be true or false")
+        mode = book.setdefault("aux_mode", hub.get("aux_mode", "off"))
+        if mode not in MODES or (mode != "off" and
+                                 ("pdf_aux_file" in book or not book.get("latex_numbering", True))):
+            raise ValueError(f"Invalid {book_id}.aux_mode or incompatible numbering configuration")
         if not isinstance(book.get("single_page", False), bool):
             raise ValueError(f"{book_id}.single_page must be true or false")
         if "pdf_aux_file" in book and (not book.get("latex_numbering", True)
@@ -294,7 +324,29 @@ def build_hub(config_path, output, cache_dir):
                 metadata["pdf"] = str(project / "book.pdf")
             projects[book_id] = metadata
     hub_config = {"dark_diagrams": {"enabled": True}, **hub, "projects": projects}
-    return generate_hub(inputs, output, config=hub_config, config_dir=config_path.parent)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=output.parent) as directory:
+        work = Path(directory)
+        staged = work / "site"
+        if output.exists():
+            def keep_unmanaged(folder, names):
+                return {"books", "pdfs"} if Path(folder) == output else set()
+
+            shutil.copytree(output, staged, ignore=keep_unmanaged)
+        generate_hub(inputs, staged, config=hub_config, config_dir=config_path.parent)
+        failures = check_html(staged)
+        if failures:
+            raise RuntimeError("Hub validation failed:\n" + "\n".join(failures))
+        backup = work / "previous"
+        if output.exists():
+            output.rename(backup)
+        try:
+            staged.rename(output)
+        except OSError:
+            if backup.exists():
+                backup.rename(output)
+            raise
+    return output / "index.html"
 
 
 def main():

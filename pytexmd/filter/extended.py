@@ -21,6 +21,8 @@ class Diagnostic:
 
 
 def report(document, construct, message):
+    from ..audit import record
+    record(construct, message)
     document.diagnostics.append(Diagnostic(construct, message))
     warnings.warn(f"{construct}: {message}", ConversionWarning, stacklevel=2)
 
@@ -230,7 +232,7 @@ def protect_literals(source, render=True):
     protected = LiteralStore()
     prefix = "PYTEXMDLITERAL" + uuid4().hex.upper()
     pattern = re.compile(
-        r"(?m)(?<!\\)%[^\n]*|\\begin\{(verbatim\*?|Verbatim\*?|lstlisting|minted|filecontents\*?|tikzpicture|tikzcd|tikzfadingfrompicture|forest|picture|diagram)\}"
+        r"(?m)(?<!\\)%[^\n]*|\\begin\{(comment|verbatim\*?|Verbatim\*?|lstlisting|minted|filecontents\*?|tikzpicture|tikzcd|tikzfadingfrompicture|forest|picture|diagram)\}"
         r"|\\verb\*?(?![A-Za-z])|\\(?:tikz|xymatrix)(?![A-Za-z])|\\texttt(?![A-Za-z])"
         r"|\\(?:href|url)(?![A-Za-z])"
         + (r"|\\(?:pgfmathdeclarefunction|tdplotsetmaincoords|pagecolor)(?![A-Za-z])" if render else ""))
@@ -245,6 +247,15 @@ def protect_literals(source, render=True):
             output.append(match.group())
             source = source[match.end():]
             continue
+        # A declaration such as \providecommand{\href}[2]{#2} names the
+        # command here. Its argument list belongs to the macro parser.
+        if not match.group(1) and re.search(
+            r"\\(?:newcommandx?|renewcommandx?|providecommandx?|DeclareRobustCommand|def)\*?\s*\{?\s*$",
+            source[:match.start()],
+        ):
+            output.append(match.group())
+            source = source[match.end():]
+            continue
         # Text/code commands occurring inside mathematics belong to MathJax.
         math = next((math for math in CommandSearcher.math_pattern.finditer(source)
                      if math.start() <= match.start() < math.end()), None)
@@ -256,6 +267,11 @@ def protect_literals(source, render=True):
         rest = source[match.end():]
         env = match.group(1)
         converted_source = None
+        if env == "comment" and r"\end{comment}" in rest:
+            # Skip before scanning macros, labels, or graphics. Literal
+            # examples in verbatim blocks have already been protected.
+            source = rest.split(r"\end{comment}", 1)[1]
+            continue
         if env:
             options = ""
             language = ""
@@ -586,9 +602,44 @@ class DiagramMathSearcher(core.Searcher):
         return string[:match.start()], diagram, string[match.end():]
 
 
+_FIXED_NODE = re.compile(
+    r"\\(?:node|coordinate)\s*\(([\w+-]+)\)\s*at\s*"
+    r"\(\s*[-+.\d]+\s*,\s*[-+.\d]+\s*\)\s*(?:\[[^\];]*\]\s*)?(?:\{\s*\}\s*)?;"
+)
+
+
+def _shared_tikz_nodes(picture, rendered, previous):
+    """Keep fixed named nodes that sibling pictures use as edge endpoints."""
+    begin = r"\begin{tikzpicture}"
+    if not picture.startswith(begin) or r"\begin{scope}" in picture:
+        return rendered
+    try:
+        options, body = optional(picture[len(begin):])
+    except ValueError:
+        return rendered
+    nodes = {match[1]: match[0] for match in _FIXED_NODE.finditer(body)}
+    local = set(re.findall(r"\\(?:node|coordinate)\s*(?:\[[^\]]*\]\s*)?\(([\w+-]+)\)", body))
+    endpoints = set()
+    for path in re.findall(r"\\draw\b[^;]*;", body):
+        endpoints.update(re.findall(r"\(([\w+-]+)\)", path))
+    # TikZ normally retains nodes from earlier pictures. Sphinx invokes TeX
+    # separately for each one. Carry only explicit positions in the same frame.
+    inherited = [previous[name][1] for name in sorted(endpoints - local)
+                 if name in previous and previous[name][0] == options]
+    for name in local:
+        previous.pop(name, None)
+    previous.update({name: (options, definition) for name, definition in nodes.items()})
+    if not inherited:
+        return rendered
+    header = picture[:len(picture) - len(body)]
+    setup = "\n".join([r"\begin{scope}[overlay,opacity=0]", *inherited, r"\end{scope}"])
+    return rendered.replace(picture, header + "\n" + setup + "\n" + body, 1)
+
+
 class LiteralSearcher(core.Searcher):
     def __init__(self, literals):
         self.literals = literals
+        self.figure_nodes = {}
         self.pattern = re.compile("|".join(re.escape(key) for key in literals) or r"(?!)")
 
     def position(self, string):
@@ -596,8 +647,16 @@ class LiteralSearcher(core.Searcher):
         return match.start() if match else -1
 
     def split_and_create(self, string, parent):
+        from .figures import FloatElement
+
         match = self.pattern.search(string)
-        return string[:match.start()], core.RawText(self.literals[match.group()], parent), string[match.end():]
+        rendered = self.literals[match.group()]
+        picture = self.literals.drawings.get(match.group(), "")
+        if picture.startswith(r"\begin{tikzpicture}"):
+            figure = parent.search_on_func(lambda node: isinstance(node, FloatElement) and node.kind == "figure")
+            if figure is not None:
+                rendered = _shared_tikz_nodes(picture, rendered, self.figure_nodes.setdefault(figure, {}))
+        return string[:match.start()], core.RawText(rendered, parent), string[match.end():]
 
 
 class Wrapped(core.Element):
@@ -648,6 +707,8 @@ class Reference(core.Element):
                 external = getattr(self.search_class(core.Document), "external_labels", {}).get(self.labels[0])
                 if external and external[1]:
                     return f"[{title}](<{external[1]}>)"
+                from ..audit import record
+                record("reference", self.labels[0])
                 print(f"WARNING: unresolved LaTeX reference: {self.labels[0]}")
                 return title
             return f"[{title}](#{label})"
@@ -671,7 +732,7 @@ class Reference(core.Element):
                 return f"[{title}](#{label})"
             if self.kind == "nameref":
                 for node in document.all_childs():
-                    if isinstance(node, core.SectionLike) and node.label == label:
+                    if isinstance(node, core.SectionLike) and label in node.section_labels:
                         return f"[{node.name}](#{label})"
         if self.kind == "eqref" and core.lookup_label(self.labels[0].strip(), self) is None:
             external = getattr(self.search_class(core.Document), "external_labels", {}).get(self.labels[0].strip())
@@ -719,6 +780,23 @@ class Citation(core.RawText):
                          + html.escape(label) + "]</span>")
         append_known()
         return "; ".join(parts)
+
+
+def pair_footnotes(source):
+    """Pair implicit marks and text before nested blocks expand out of order."""
+    if r"\footnotemark" not in source or r"\footnotetext" not in source:
+        return source
+    counter = 0
+
+    def number(match):
+        nonlocal counter
+        if match[2]:
+            return match[0]
+        if match[1] != "text":
+            counter += 1
+        return f"{match[0]}[{counter}]"
+
+    return re.sub(r"\\footnote(mark|text)?(?![A-Za-z@])(\s*\[)?", number, source)
 
 
 class CommandSearcher(core.Searcher):
@@ -827,7 +905,12 @@ class CommandSearcher(core.Searcher):
             while rest.lstrip().startswith("[") and len(notes) < 2:
                 note, rest = optional(rest)
                 notes.append(note)
-            keys, rest = argument(rest)
+            from .preprocessor import _arguments
+            values, rest = _arguments(rest, 1, None)
+            if not values:
+                report(document, match[0], "Missing citation key")
+                return pre, core.RawText(match[0], parent), rest
+            keys = values[0]
             keys = [key.strip() for key in keys.split(",")]
             role = {"citet": "t", "citeasnoun": "t", "textcite": "t", "citeauthor": "author", "citeyear": "year"}.get(name, "p")
             # Citation affixes use the installed sphinxcontrib-bibtex target syntax.
@@ -840,14 +923,12 @@ class CommandSearcher(core.Searcher):
             return pre, Reference(parent, [label], title), rest
         if name in ("autoref", "nameref", "ref", "cref", "Cref"):
             labels, rest = argument(rest)
-            if labels.startswith("{") and labels.endswith("}"):
-                try:
-                    inner, remainder = argument(labels)
-                    if not remainder.strip():
-                        labels = inner
-                except ValueError:
-                    pass
-            return pre, Reference(parent, labels.split(","), kind=name), rest
+            # cleveref permits \cref{{one,two},{three}}. Commas in a
+            # braced key, or in a normal \ref, belong to the key itself.
+            from .tables import split_top_level
+            parts = split_top_level(labels, ",") if name in ("cref", "Cref") else [labels]
+            keys = [re.sub(r"^\{([^{}]*)\}$", r"\1", part.strip()) for part in parts]
+            return pre, Reference(parent, keys, kind=name), rest
         if name in ("subfloat", "subfigure"):
             from .figures import FloatElement
             caption, rest = optional(rest)
@@ -856,19 +937,34 @@ class CommandSearcher(core.Searcher):
             content, rest = argument(rest)
             if caption:
                 content += r"\caption{" + caption + "}"
-            return pre, FloatElement(content, parent, "subfigure"), rest
+            return pre, FloatElement(content, parent, "subfigure", legacy_subfigure=name == "subfigure"), rest
         model = ""
         if name in ("textcolor", "colorbox", "color"):
             model, rest = optional(rest)
-        value, rest = argument(rest)
+        if name in ("underline", "textsl", "textsc", "textsuperscript", "textsubscript") and not rest.lstrip().startswith("{"):
+            # TeX accepts a single unbraced token as a mandatory argument.
+            from .preprocessor import _arguments
+            values, rest = _arguments(rest, 1, None)
+            if not values:
+                report(document, match[0], "Missing text argument")
+                return pre, core.RawText(match[0], parent), rest
+            value = values[0]
+        else:
+            value, rest = argument(rest)
         if name in ("usetikzlibrary", "tikzset", "pgfplotsset", "forestset", "graphicspath"):
             return pre, core.RawText("", parent), rest
         if name in ("href", "url"):
             value = document.literals.get(value, value)
+            if value.startswith("{") and value.endswith("}"):
+                inner, tail = argument(value)
+                if not tail:
+                    value = inner
             title = value
             if name == "href":
                 title, rest = argument(rest)
-            elif re.match(r"(?i)^(?:www\.|(?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|io)(?:[/?#:]|$))", value):
+            if re.match(r"(?i)^doi:10\.\d{4,9}/", value):
+                value = "https://doi.org/" + value[4:]
+            elif name == "url" and re.match(r"(?i)^(?:www\.|(?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|io|[a-z]{2})(?:[/?#:]|$))", value):
                 value = "https://" + value
             destination = value.replace(" ", "%20").replace("<", "%3C").replace(">", "%3E")
             return pre, Link(title, parent, destination), rest
@@ -895,6 +991,10 @@ class CommandSearcher(core.Searcher):
                 color = "inherit"
             property_name = "background-color" if name == "colorbox" else "color"
             if name == "color":
+                # A foreground reset before a block must not start an HTML
+                # paragraph that hides the following MyST directive.
+                if color.lower() == "black" and rest.lstrip().startswith(r"\begin{"):
+                    return pre, core.RawText("", parent), rest
                 # A declaration applies to the remainder of the current group.
                 depth = 0
                 end = len(rest)

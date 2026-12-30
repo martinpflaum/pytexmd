@@ -38,9 +38,13 @@ def main() -> None:
     parser.add_argument("--author", help="Author name", default="Author", type=str)
     parser.add_argument("--version", help="Version string", default="1.0", type=str)
     parser.add_argument("--article", action="store_true", help="Build a single article HTML page")
+    parser.add_argument("--source-encoding", default="utf-8", help="Encoding of TeX inputs (default: utf-8)")
     parser.add_argument("--html", action="store_true", help="Build HTML after converting the source")
     parser.add_argument("--latex-numbering", action="store_true", help="Preserve LaTeX numbering")
     parser.add_argument("--pdf-aux-file", help="Read literal labels from the matching PDF build")
+    parser.add_argument("--aux-mode", choices=("off", "auto", "strict"), default="off",
+                        help="Generate LaTeX labels with latexmk (trusted sources only)")
+    parser.add_argument("--check-html", action="store_true", help="Build and validate local links and images")
     parser.add_argument("--latex-search-path", action="append", default=[],
                         help="Additional include or bibliography directory (repeatable)")
     parser.add_argument("--allow-pdf-tex-compile", action="store_true",
@@ -59,10 +63,17 @@ def main() -> None:
         single_page=args.article,
         latex_numbering=args.latex_numbering or bool(args.pdf_aux_file),
         pdf_aux_file=args.pdf_aux_file,
+        aux_mode=args.aux_mode,
         latex_search_paths=args.latex_search_path,
+        source_encoding=args.source_encoding,
     )
-    if args.article or args.html:
-        make_html(args.output_folder, raise_on_error=True)
+    if args.article or args.html or args.check_html:
+        built = make_html(args.output_folder, raise_on_error=True)
+        if args.check_html or args.aux_mode == "strict":
+            from .audit import check_html
+            failures = check_html(built)
+            if failures:
+                parser.error("\n".join(failures))
 
 if __name__ == "__main__":
     main()

@@ -65,16 +65,21 @@ class ItemizeItem(Element):
             >>> isinstance(item.to_string(), str)
             True
         """
-        #string_len = len(self.children[0].to_string()) + 2 
-
-        
         out = self.children[0].to_string()+" "
+        # Match the Markdown marker width. Excess indentation accumulates
+        # in nested lists and turns equations and anchors into code blocks.
+        indent = "  " if self.enum_item == "*" else ""
+        if not indent:
+            out = "\n" + out
         tmp = self.children[1].to_string().lstrip().rstrip()
+        if re.match(r"(?:\([^\n]+\)=\n|:{3,}\{)", tmp):
+            # A MyST target or directive must begin on its own line.
+            out = out.rstrip() + "\n\n" + indent
         for i, line in enumerate(tmp.split("\n")):
             if i==0:
                 out += line.strip() + "\n"
             else:
-                out += "   " + line.rstrip() + "\n"
+                out += indent + line.rstrip() + "\n"
         out = out.rstrip()
         return out
 
