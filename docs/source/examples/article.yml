@@ -1,0 +1,12 @@
+deploy:
+  image: python:3.12-bookworm
+  before_script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends ghostscript poppler-utils dvisvgm texlive-latex-extra texlive-pictures texlive-science
+    - python -m pip install pytexmd==1.2.8
+  script:
+    - pytexmd paper.tex build/site --article
+  pages:
+    publish: build/site/build/html
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'

@@ -1,0 +1,11 @@
+{
+  "hub": {"title": "My library", "version": 1},
+  "repositories": {
+    "notes": {
+      "repository": "https://gitlab.com/example/notes.git",
+      "main_tex": "main.tex",
+      "title": "Lecture notes",
+      "version": 1
+    }
+  }
+}

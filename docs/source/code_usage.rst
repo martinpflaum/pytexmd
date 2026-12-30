@@ -1,51 +1,51 @@
-Using PyTeXmd in code
-=====================
+Convert an article or book
+==========================
 
-Install the package with ``pip install pytexmd``.
+Install PyTeXmd with Python 3.11 or newer.
+
+.. code-block:: bash
+
+   python -m pip install pytexmd
+
+Only convert trusted sources. TikZ and optional LaTeX compilation can run
+TeX with access to your files and environment. See :doc:`options` for tools.
+
+Command line
+------------
+
+Run one command in the folder containing your LaTeX file.
+
+.. code-block:: bash
+
+   pytexmd paper.tex site --article
+
+An article stays on one page. For a book with separate chapter and section
+pages, use the following command instead.
+
+.. code-block:: bash
+
+   pytexmd book.tex site --html --latex-numbering --depth 3
+
+Open ``site/build/html/index.html``. The editable MyST sources are in
+``site/source/``. Use a separate output folder for each document.
 
 Python
 ------
 
 .. code-block:: python
 
-   from pytexmd.core import process_file
+   from pytexmd import process_file
    from pytexmd.sphinx_doc import make_html
 
-   process_file("book.tex", "build/book", depth=3, project_name="My Book",
-                latex_numbering=True)
-   make_html("build/book", raise_on_error=True)
+   process_file("paper.tex", "site", single_page=True)
+   make_html("site", raise_on_error=True)
 
-   process_file("paper.tex", "build/paper", single_page=True)
-   make_html("build/paper", raise_on_error=True)
+For a book, replace ``single_page=True`` with ``depth=3, latex_numbering=True``.
+Skip ``make_html`` if you only need the Sphinx project.
 
-Article mode keeps the text, cross-references, and bibliography on one content
-page. It uses LaTeX numbering and takes the title from the source when you
-leave the project name at its default. Pass ``pdf_aux_file="paper.aux"`` to
-read literal reference numbers from the matching PDF build. For a book,
-enable ``latex_numbering=True`` when supplying an auxiliary file.
+Next steps
+----------
 
-Command line
-------------
-
-.. code-block:: bash
-
-   pytexmd paper.tex build/paper --article
-   pytexmd book.tex build/book --depth 3 --latex-numbering --html --project_name "My Book"
-
-Pass ``--pdf-aux-file paper.aux`` to use reference numbers from a matching
-LaTeX build. The generated site starts at ``build/paper/build/html/index.html``
-or ``build/book/build/html/index.html``.
-
-Use the PyTeXmd theme in an existing Sphinx project
------------------------------------------------------
-
-Install PyTeXmd in the Sphinx build environment and select the theme in
-``conf.py``.
-
-.. code-block:: python
-
-   html_theme = "pytexmd"
-
-PyTeXmd inherits Furo's templates and uses the site sidebar for navigation.
-Set ``pytexmd_preview_seasons`` to ``True`` to make every seasonal design
-selectable throughout the year.
+* :doc:`verification` explains how to match labels to a PDF build.
+* :doc:`hub` combines several repositories into a library.
+* :doc:`hosting` publishes a document or library on GitLab Pages.

@@ -1,22 +1,19 @@
 PyTeXmd
 ========
 
-PyTeXmd converts LaTeX books and articles to MyST Markdown and HTML.
-Use the theme menu to preview Seasonal, Light, Dark, or any of the five
-seasonal designs. Seasonal follows the calendar.
-
-`GitHub repository <https://github.com/martinpflaum/pytexmd>`_ ·
-`PyPI package <https://pypi.org/project/pytexmd/>`_
+Convert LaTeX into a website with searchable text, equations and diagrams.
+Start with a single document or collect several Git repositories in a hub.
 
 .. toctree::
    :caption: Guides
    :maxdepth: 1
 
-   Convert LaTeX with Python or the CLI <code_usage>
-   Publish websites on GitLab Pages <hosting>
+   code_usage
+   hub
+   hosting
 
 .. toctree::
-   :caption: Showcase
+   :caption: Examples
    :maxdepth: 1
 
    showcase
@@ -26,11 +23,13 @@ seasonal designs. Seasonal follows the calendar.
    :maxdepth: 2
    :titlesonly:
 
+   options
+   verification
    pytexmd
 
 .. toctree::
    :caption: Project
    :maxdepth: 1
 
-   GitHub repository <https://github.com/martinpflaum/pytexmd>
-   PyPI package <https://pypi.org/project/pytexmd/>
+   GitHub <https://github.com/martinpflaum/pytexmd>
+   PyPI <https://pypi.org/project/pytexmd/>

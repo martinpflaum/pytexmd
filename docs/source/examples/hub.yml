@@ -1,0 +1,16 @@
+deploy:
+  image: python:3.12-bookworm
+  cache:
+    key: pytexmd-books
+    paths:
+      - .pytexmd-cache/
+  before_script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends git ghostscript poppler-utils dvisvgm texlive-latex-extra texlive-pictures texlive-science
+    - python -m pip install pytexmd==1.2.8
+  script:
+    - pytexmd-hub-build hub.json --output public
+  pages:
+    publish: public
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'

@@ -1,90 +1,40 @@
-Hosting on GitLab Pages
+Publish on GitLab Pages
 =======================
 
-Commit a ``.gitlab-ci.yml`` at the root of your GitLab project. These examples
-publish on the default branch. The TeX packages installed by the job support
-typical TikZ diagrams. Add any extra packages your sources require.
+Choose one job below. Save it as ``.gitlab-ci.yml`` in the root of your GitLab
+project. Both examples publish on the default branch and pin PyTeXmd 1.2.8.
+Use trusted sources and a runner that can run the Python container.
 
-Standalone article or book
---------------------------
+A hub
+-----
 
-The job builds an article and publishes its HTML directly to Pages.
+Commit the :doc:`hub configuration <hub>` and
+:download:`hub job <examples/hub.yml>` together. The runner needs read
+access to every source repository. Keep credentials out of ``hub.json``.
 
-.. code-block:: yaml
+.. literalinclude:: examples/hub.yml
+   :language: yaml
 
-   deploy:
-     image: python:3.12-bookworm
-     before_script:
-       - apt-get update
-       - apt-get install -y --no-install-recommends ghostscript poppler-utils dvisvgm texlive-latex-extra texlive-pictures texlive-science
-       - python -m pip install --upgrade pytexmd
-     script:
-       - pytexmd paper.tex build/site --article
-     pages:
-       publish: build/site/build/html
-     rules:
-       - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+The job publishes ``public/`` and caches converted documents separately.
+To publish a source change, increase that entry's ``version`` in ``hub.json``
+and push to the hub project. A missing cache triggers a fresh build.
 
-For a book with separate chapter and section pages, replace the ``script``
-command with:
+One article or book
+-------------------
 
-.. code-block:: bash
+Commit the :download:`single-document job <examples/article.yml>` alongside
+your LaTeX sources. Replace ``paper.tex`` with the path to your main file.
 
-   pytexmd book.tex build/site --depth 3 --latex-numbering --html --project_name "My Book"
+.. literalinclude:: examples/article.yml
+   :language: yaml
 
-For shared LaTeX files or bibliographies, add
-``--latex-search-path path/to/shared-files`` for each checked-out directory.
-See the `GitLab Pages publishing options <https://docs.gitlab.com/ci/yaml/#pagespublish>`_
-for the ``pages.publish`` setting.
+For a book, replace the command under ``script`` with
+``pytexmd book.tex build/site --html --latex-numbering --depth 3``.
 
-Article and book hubs
----------------------
+Find the website
+----------------
 
-Put the hub configuration in ``hub.json``. Each article uses
-``"single_page": true``. Book entries can set a ``depth`` to control how many
-heading levels get their own page.
-
-.. code-block:: json
-
-   {
-     "hub": {"version": 1, "title": "Research Library"},
-     "repositories": {
-       "my-article": {
-         "version": 1,
-         "repository": "https://gitlab.com/example/article.git",
-         "main_tex": "paper.tex",
-         "title": "My Article",
-         "single_page": true
-       },
-       "my-book": {
-         "version": 1,
-         "repository": "https://gitlab.com/example/book.git",
-         "main_tex": "book.tex",
-         "title": "My Book",
-         "depth": 3
-       }
-     }
-   }
-
-The runner needs read access to each repository in the manifest. Increase an
-entry's version to rebuild it, or increase the hub version to rebuild every
-entry.
-
-.. code-block:: yaml
-
-   deploy:
-     image: python:3.12-bookworm
-     cache:
-       key: pytexmd-books
-       paths:
-         - .pytexmd-cache/
-     before_script:
-       - apt-get update
-       - apt-get install -y --no-install-recommends git ghostscript poppler-utils dvisvgm texlive-latex-extra texlive-pictures texlive-science
-       - python -m pip install --upgrade pytexmd
-     script:
-       - pytexmd-hub-build hub.json --output public
-     pages:
-       publish: public
-     rules:
-       - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+After the pipeline succeeds, open **Deploy → Pages** in the GitLab project
+and follow the site URL. If diagrams are missing, check the job log and add
+any required TeX packages to the installation step. See :doc:`verification`
+for stricter checks.
