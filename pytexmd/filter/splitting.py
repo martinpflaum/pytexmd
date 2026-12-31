@@ -331,6 +331,11 @@ def begin_end_split(string:str, begin_name:str, end_name:str, save_split:bool = 
                 middle += ptmp + end_name
                 xanda = xtmp
 
+def command_boundary(text: str, offset: int, end: int) -> bool:
+    """Use the same delimiter policy for indexed and ordinary safe splits."""
+    return offset == end or text[offset] in get_all_allchars_no_abc()
+
+
 def position_of(string:str, begin_name:str, save_split:bool = True)->int:
     """
     Finds the position of a substring in a string.
@@ -360,12 +365,9 @@ def position_of(string:str, begin_name:str, save_split:bool = True)->int:
     position = string.find(begin_name)
     if not save_split or position == -1 or not re.fullmatch(r"\\[A-Za-z@]+\*?", begin_name):
         return position
-    delimiters = get_all_allchars_no_abc()
     while position != -1:
         end = position + len(begin_name)
-        if end == len(string):
-            return position
-        if string[end] in delimiters:
+        if command_boundary(string, end, len(string)):
             return position
         position = string.find(begin_name, position + 1)
     return -1

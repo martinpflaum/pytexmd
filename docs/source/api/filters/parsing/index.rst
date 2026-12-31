@@ -7,6 +7,7 @@ The document tree, preprocessing, section splitting, counters, and file export.
    :maxdepth: 1
 
    core
+   search
    preprocessor
    antibugs
    splitting

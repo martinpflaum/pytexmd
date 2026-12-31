@@ -13,6 +13,7 @@ from . import preprocessor,enumitem,equations,antibugs,core,splitting, text, fig
 from typing import List
 from pathlib import Path
 from itertools import groupby
+from .search import SearchPlan
 import os
 import re
 
@@ -44,6 +45,30 @@ SECTION_HIERARCHY = {
     "\\paragraph*": 5,
     "\\subparagraph*": 6,
 }
+
+def _content_plan(content_filters, para_searcher):
+    # Only literal openers with position_of semantics enter the combined
+    # scan. Splitting, nested groups and malformed input stay with each rule.
+    literals = {
+        para_searcher: r"\para", text.Proof: r"\begin{proof}",
+        enumitem.Itemize: r"\begin{itemize}", enumitem.Enumeration: r"\begin{enumerate}",
+        text.Emph: r"\emph", text.Textbf: r"\textbf", text.Textit: r"\textit",
+        text.EqRef: r"\eqref", text.InlineTikz: r"\tikz",
+    }
+    for rule in content_filters:
+        if isinstance(rule, text.TheoremSearcher):
+            literals[rule] = rf"\begin{{{rule.theorem_env_name}}}"
+        elif isinstance(rule, equations.DefaultEquationSearcher) and not rule.explicit_math:
+            literals[rule] = rule.begin
+        elif isinstance(rule, text.TikzSearcher):
+            literals[rule] = r"\begin{tikzpicture}"
+    return SearchPlan(content_filters, literals, (
+        figures.FloatSearcher, figures.CaptionSearcher, figures.CaptionSetupSearcher,
+        figures.GraphicsSearcher, figures.FloatLabelSearcher, extended.EnvironmentSearcher,
+        extended.OrphanEnvironmentEndSearcher, book.BookCommandSearcher,
+        book.HtmlOnlyBoundarySearcher, equations.SubequationsSearcher,
+    ))
+
 
 def string_to_tree(string: str, *, latex_numbering: bool = False, mathjax_macros=None,
                    available_citation_keys=None, external_labels=None, graphics_resolver=None, pdf_labels=None,
@@ -104,6 +129,7 @@ def string_to_tree(string: str, *, latex_numbering: bool = False, mathjax_macros
         ["proof", "enumerate", "itemize", "description", *[s.theorem_env_name for s in theorem_searchers]]
     ))
     content_filters.append(extended.OrphanItemSearcher())
+    content_filters = _content_plan(content_filters, para_searcher)
     all_expands.append(content_filters)
     all_expands += [[core.OneArgumentJunkSearcher(r"\hspace")]]
     junk_commands = ["\\centering","\\sffamily","\\itshape","\\nonumber","\\noindent","\\indent","\\newpage","\\em", "\\protect"]
@@ -129,11 +155,11 @@ def string_to_tree(string: str, *, latex_numbering: bool = False, mathjax_macros
     #document.globals.number_within_equation = number_within_equation
     
     for expand_on in all_expands:
-        document.expand(expand_on)
+        document.expand(expand_on, cache_misses=expand_on is content_filters)
     index = 0
     while index < len(document.footnotes):
         for expand_on in all_expands:
-            document.footnotes[index][1].expand(expand_on)
+            document.footnotes[index][1].expand(expand_on, cache_misses=expand_on is content_filters)
         index += 1
     extended.diagnose(document)
     document.expand([core.JunkSearcher("{",save_split=False),core.JunkSearcher("}",save_split=False)])
@@ -553,7 +579,7 @@ def write_section_files(section, output_folder, max_depth, current_depth=0, outp
                 if trailing.strip():
                     f.write("\n" + page_content(trailing).strip() + "\n")
         else:
-            # Leaf section — write full content.
+            # Leaf section â€” write full content.
             f.write(page_content(section['content']).strip() + "\n")
     
     print(f"Created: {filepath}")

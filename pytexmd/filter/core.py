@@ -183,6 +183,7 @@ def ref_call(org: str, *, owner=None, equation_parentheses=True) -> str:
         
 from typing import List, Optional, Tuple, Union, Callable,NamedTuple
 from . import splitting
+from .search import SearchPlan
 
 call_num = 0
 
@@ -450,18 +451,21 @@ class Element():
                 child._finish_up()
         self._after_finish_up()
 
-    def expand(self, all_classes: List["Element"]) -> None:
+    def expand(self, all_classes: Union[List["Element"], SearchPlan], *, cache_misses: bool = False) -> None:
         """Expand the element tree by processing children.
 
         Args:
             all_classes (List[Element]): List of element classes.
+            cache_misses: Reuse failed searches within this pass only. Enable
+                only when search positions depend solely on the input string.
 
         Example:
             >>> class Dummy(Element): pass
             >>> e = Element("abc", None)
             >>> e.expand([Dummy])
         """
-        global call_num 
+        global call_num
+        misses = set() if cache_misses else None
         while True:
             call_num = call_num + 1
 
@@ -471,11 +475,11 @@ class Element():
             if call_num % 2000==0:
                 print("\nnumber of expand calls ",call_num," ")
                 
-            if self._process_children(all_classes) == False:
+            if not self._process_children(all_classes, misses):
                 break
 
 
-    def _process_children(self, all_classes: List["Element"]) -> bool:
+    def _process_children(self, all_classes: Union[List["Element"], SearchPlan], misses=None) -> bool:
         """Process children and update tree.
 
         Args:
@@ -496,12 +500,22 @@ class Element():
         this function will return True if one child (or grant...grant child) has been updated
         """
         if self._modifiable_content != "":
+            if misses is not None and self.children is None and self._modifiable_content in misses:
+                return False
             if self.children is None:
                 self.children = []
 
+            cursor = (all_classes.cursor(self._modifiable_content)
+                      if isinstance(all_classes, SearchPlan) else None)
             while self._modifiable_content != "":
-                selected_classes = find_nearest_classes(self._modifiable_content,all_classes)
-                if selected_classes == []:
+                if cursor is None:
+                    matches = find_nearest_classes(self._modifiable_content, all_classes)
+                    selected = matches[0] if matches else None
+                else:
+                    selected = cursor.next_rule(self._modifiable_content)
+                if selected is None:
+                    if misses is not None:
+                        misses.add(self._modifiable_content)
                     if self.children == []:
                         self.children = None
                         return False
@@ -509,7 +523,7 @@ class Element():
                     self.children.append(element)
                     self._modifiable_content = ""
                 else:
-                    undefined_string,element,self._modifiable_content = selected_classes[0].split_and_create(self._modifiable_content,self)
+                    undefined_string,element,self._modifiable_content = selected.split_and_create(self._modifiable_content,self)
                     
                     self.children.append(Undefined(undefined_string,self))
                     self.children.append(element)
@@ -519,7 +533,7 @@ class Element():
                 return False
             out = False
             for child in self.children:
-                if child._process_children(all_classes):
+                if child._process_children(all_classes, misses):
                     out = True
             return out
 

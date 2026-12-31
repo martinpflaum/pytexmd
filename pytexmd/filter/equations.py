@@ -205,18 +205,13 @@ def apply_latex_protection(string: Element) -> Element:
             r"\\longleftarrow\s*(?:\\!|\\joinrel)?\s*\\rhook",
             lambda match: r"\hookleftarrow", node._modifiable_content,
         )
-    multiline = ["split", "multline","align","breqn","equation"]
-    
-    #expandon = [JunkSearch("\\begin{" + elem + "}",save_split=False) for elem in multiline]
-    #expandon += [JunkSearch("\\end{" + elem + "}",save_split=False) for elem in multiline]
-    expandon = []
-    for old_val,new_val in LATEX_REPLACEMENTS:
-        expandon.append(ReplaceSearcher(old_val,new_val,save_split=False))
-    #expandon += [Cases,LatexText]#,ReplaceSearcher(r"\mathbbm",r"\mathbb"),ReplaceSearcher(r"\widebar",r"\overline")]
-    expandon += [GuardianSearcher("\\",save_split=False),GuardianSearcher("$",save_split=False),GuardianSearcher("{",save_split=False),GuardianSearcher("}",save_split=False)]
-    string.expand(expandon) #lol -- was das für ein fehler
-    # Keep later prose filters (smart quotes, accents, font declarations) out
-    # of mathematics, including plain tokens such as double primes and tildes.
+    # Finalization already seals each remaining fragment as raw text. Only
+    # split out individual delimiters when running custom replacement rules.
+    if LATEX_REPLACEMENTS:
+        rules = [ReplaceSearcher(old, new, save_split=False)
+                 for old, new in LATEX_REPLACEMENTS]
+        rules.extend(GuardianSearcher(char, save_split=False) for char in "\\${}")
+        string.expand(rules)
     string._finish_up()
     return string
 
